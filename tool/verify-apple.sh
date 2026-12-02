@@ -7,8 +7,7 @@
 #   tool/verify-apple.sh
 #
 # With FLUTTER=1 the example app is also built for macOS through the hook.
-# Fetching the grin-wallet fork needs ssh read access to git.cypherstack.com
-# (or the fork's rev already in ~/.cargo/git/db).
+# The grin-wallet fork is fetched from github.com/cypherstack/grin-wallet.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 # The deployment floors the hook also passes. Without them rustc links for

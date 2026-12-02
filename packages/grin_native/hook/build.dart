@@ -30,8 +30,8 @@ Future<void> main(List<String> args) => build(args, (input, output) async {
     // sets the same thing, but cargo looks for config files from its working
     // directory and the hook runs from elsewhere, so it is not seen. The
     // hooks runner filters the environment, so no ssh agent (SSH_AUTH_SOCK)
-    // is reachable from here: the git database must already hold the fork's
-    // rev, or the fork must be fetchable with a default ssh key.
+    // is reachable from here. The fork needs none: it is public, at
+    // github.com/cypherstack/grin-wallet, and is fetched over HTTPS.
     'CARGO_NET_GIT_FETCH_WITH_CLI': 'true',
     // A build has nobody to answer a prompt, and the hook's output is
     // captured, so a question from git or ssh (a username, a key

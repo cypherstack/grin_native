@@ -1,5 +1,5 @@
 [net]
-# Fetch git dependencies with the git CLI so the fork (a private ssh remote)
-# is reached with the user's ssh setup, and so a url.<base>.insteadOf
-# rewrite can point cargo at a local clone (docs/architecture.md D2).
+# Fetch git dependencies with the git CLI so the user's git setup applies,
+# and so a url.<base>.insteadOf rewrite can point cargo at a local clone of
+# the fork (docs/architecture.md D2).
 git-fetch-with-cli = true

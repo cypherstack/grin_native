@@ -6,8 +6,7 @@
 #   tool\verify-windows.ps1 [-Flutter]
 #
 # -Flutter also builds the example app for Windows when flutter is on PATH.
-# Fetching the grin-wallet fork needs ssh read access to git.cypherstack.com
-# (or the fork's rev already in the cargo git database).
+# The grin-wallet fork is fetched from github.com/cypherstack/grin-wallet.
 param(
   [switch]$Flutter
 )
