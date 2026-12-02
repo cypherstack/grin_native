@@ -1,0 +1,5 @@
+# Line endings stay LF on every checkout, Windows included, so every host
+# builds grin_native's library from the same bytes.
+/packages/grin_native/rust/** text eol=lf
+/packages/grin_native/hook/build.dart text eol=lf
+/packages/grin_native/lib/src/ffi/bindings.g.dart text eol=lf

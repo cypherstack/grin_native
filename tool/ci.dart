@@ -216,6 +216,7 @@ Future<void> dartAnalyze() async {
     'lib',
     'test',
     'hook',
+    'tool',
   ], grinNative);
 }
 
@@ -226,6 +227,7 @@ Future<void> dartFormat() => _run('dart', [
   'packages/grin_native/hook',
   'packages/grin_native/lib',
   'packages/grin_native/test',
+  'packages/grin_native/tool',
   'packages/grin_native/example/lib',
   'packages/grin_native/example/test',
   'packages/grin_native/example/integration_test',

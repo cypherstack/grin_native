@@ -4,10 +4,11 @@
 the Grin wallet Rust crates behind a C ABI and includes its Dart API, models,
 exceptions and native implementation in one package.
 
-The Dart build hook compiles and bundles the Rust library as a native code
-asset. `GrinWalletClient` provides wallet operations, while
-`GrinNativeBackend` lets applications depend on the shared
-`GrinWalletBackend` interface.
+The Dart build hook bundles the Rust library as a native code asset through
+[dnix](https://github.com/cypherstack/dnix): a prebuilt library checked
+against the hash the package records, or the same library built with Nix.
+`GrinWalletClient` provides wallet operations, while `GrinNativeBackend`
+lets applications depend on the shared `GrinWalletBackend` interface.
 
 Wallet calls are serialized per wallet and run outside the main isolate.
 The backend supports scanning, balances and history, Slatepack sends and

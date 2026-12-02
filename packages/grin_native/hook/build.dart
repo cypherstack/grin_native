@@ -1,30 +1,62 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:code_assets/code_assets.dart';
+import 'package:dnix/dnix.dart' show buildNativeLibrary;
 import 'package:hooks/hooks.dart';
 import 'package:native_toolchain_rust/native_toolchain_rust.dart';
 
-/// Builds libgrin_ffi from `rust/` with the host Rust toolchain (rustup and
-/// cargo, at the version pinned by `rust/rust-toolchain.toml`) and bundles it
-/// as the code asset that `lib/src/ffi/bindings.g.dart` binds to.
+/// Provides libgrin_ffi as the code asset that `lib/src/ffi/bindings.g.dart`
+/// binds to.
+///
+/// dnix does this for every build an app makes: it downloads the library of
+/// the release `dnix.lock` names and checks its hash, or builds the same
+/// library with Nix (`dnix.json`, README.md).
 ///
 /// One user-define, `test_utils` (bool, default false, under
-/// `hooks.user_defines.grin_native`), adds `--features test-utils`, which exports
-/// the grin_test_* functions the Dart tests drive an in-process chain with.
-/// Never set it in an app.
-///
-/// The library is built from source for the requested target.
-Future<void> main(List<String> args) => build(args, (input, output) async {
+/// `hooks.user_defines.grin_native`), builds `rust/` with the host Rust
+/// toolchain instead (rustup and cargo, at the version pinned by
+/// `rust/rust-toolchain.toml`) and adds `--features test-utils`, which
+/// exports the grin_test_* functions the Dart tests drive an in-process
+/// chain with. dnix builds no cargo features, and no release carries those
+/// functions. This repository's workspace sets it; never set it in an app.
+Future<void> main(List<String> args) async {
+  if (_testUtilsRequested(args)) return build(args, _buildWithTestUtils);
+  return buildNativeLibrary(args);
+}
+
+/// Whether the `test_utils` user-define is on. Read from the hook input
+/// before either builder starts, since dnix's builder parses the input
+/// itself.
+bool _testUtilsRequested(List<String> args) {
+  final json = jsonDecode(File(_inputPath(args)).readAsStringSync());
+  final input = BuildInput(json as Map<String, Object?>);
+  return _boolUserDefine('test_utils', input.userDefines['test_utils']);
+}
+
+/// The `--config` argument the hooks runner passes, found the way
+/// package:hooks's build() finds it.
+String _inputPath(List<String> args) {
+  for (var i = 0; i < args.length; i++) {
+    final arg = args[i];
+    if (arg.startsWith('--config=')) return arg.substring('--config='.length);
+    if (arg == '--config' && i + 1 < args.length) return args[i + 1];
+  }
+  throw ArgumentError('grin_native: the build hook needs --config.');
+}
+
+/// Builds libgrin_ffi with `--features test-utils` from source for the
+/// requested target, with the host Rust toolchain.
+Future<void> _buildWithTestUtils(
+  BuildInput input,
+  BuildOutputBuilder output,
+) async {
   if (!input.config.buildCodeAssets) return;
 
   final config = input.config.code;
   final target = _rustTarget(config);
   final variable = target.replaceAll('-', '_');
   final linker = 'CARGO_TARGET_${variable.toUpperCase()}_LINKER';
-  final testUtils = _boolUserDefine(
-    'test_utils',
-    input.userDefines['test_utils'],
-  );
   final environment = <String, String>{
     // Cargo reads this variable for git dependencies. rust/.cargo/config.toml
     // sets the same thing, but cargo looks for config files from its working
@@ -95,18 +127,14 @@ Future<void> main(List<String> args) => build(args, (input, output) async {
   await RustBuilder(
     assetName: 'src/ffi/bindings.g.dart',
     cratePath: 'rust',
-    extraCargoBuildArgs: [
-      '--locked',
-      '--lib',
-      if (testUtils) ...['--features', 'test-utils'],
-    ],
+    extraCargoBuildArgs: ['--locked', '--lib', '--features', 'test-utils'],
     extraCargoEnvironmentVariables: environment,
   ).run(input: input, output: output);
 
   // Cargo's dep-info lists compiled sources only; also rerun when a
   // manifest, the lock file or a newly added file in the crate changes.
   output.dependencies.addAll(_sourceDependencies(input.packageRoot));
-});
+}
 
 /// The cargo target triple for the asset being built.
 String _rustTarget(CodeConfig config) =>

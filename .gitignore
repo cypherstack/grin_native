@@ -4,3 +4,6 @@ pubspec_overrides.yaml
 target/
 .dart_tool/
 build/
+
+# Per-checkout dnix build mode override (packages/grin_native/README.md).
+.dnix-build

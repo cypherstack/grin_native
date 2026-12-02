@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Release builds of grin-ffi for the Apple targets with the host toolchain
 # (rustup and Xcode), and the symbol gate on each: 36 exported grin_
-# functions and no grin_test_ ones. This is what the build hook does on a
-# Mac. Run on macOS:
+# functions and no grin_test_ ones. The build hook gets its libraries from
+# dnix instead (packages/grin_native/README.md). Run on macOS:
 #
 #   tool/verify-apple.sh
 #
