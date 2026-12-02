@@ -2,7 +2,16 @@
 
 `grin_native` provides a Grin wallet API and implements it with a Rust library
 built from the Grin wallet crates. Its Dart build hook compiles and bundles
-the native library as a code asset for Dart and Flutter applications.
+the native library as a code asset for Dart and Flutter applications. An
+application that depends on the package without using Grin can turn the build
+off in its root `pubspec.yaml`:
+
+```yaml
+hooks:
+  user_defines:
+    grin_native:
+      enabled: false
+```
 
 `GrinWalletClient` implements `GrinWalletApi`, while `GrinNativeBackend`
 implements `GrinWalletBackend`. The shared interfaces, models and exceptions

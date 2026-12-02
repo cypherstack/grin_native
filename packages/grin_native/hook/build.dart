@@ -8,14 +8,21 @@ import 'package:native_toolchain_rust/native_toolchain_rust.dart';
 /// cargo, at the version pinned by `rust/rust-toolchain.toml`) and bundles it
 /// as the code asset that `lib/src/ffi/bindings.g.dart` binds to.
 ///
-/// One user-define, `test_utils` (bool, default false, under
-/// `hooks.user_defines.grin_native`), adds `--features test-utils`, which exports
-/// the grin_test_* functions the Dart tests drive an in-process chain with.
-/// Never set it in an app.
+/// Two user-defines, under `hooks.user_defines.grin_native`, both bools:
+///
+/// - `enabled` (default true): false builds and bundles nothing. It is for an
+///   app that depends on this package but has no Grin wallets; any call into
+///   the native backend then fails to find the library.
+/// - `test_utils` (default false): adds `--features test-utils`, which exports
+///   the grin_test_* functions the Dart tests drive an in-process chain with.
+///   Never set it in an app.
 ///
 /// The library is built from source for the requested target.
 Future<void> main(List<String> args) => build(args, (input, output) async {
   if (!input.config.buildCodeAssets) return;
+  if (!_boolUserDefine('enabled', input.userDefines['enabled'], absent: true)) {
+    return;
+  }
 
   final config = input.config.code;
   final target = _rustTarget(config);
@@ -131,15 +138,17 @@ String _rustTarget(CodeConfig config) =>
       ),
     };
 
-/// A boolean user-define: absent means false; YAML booleans and the strings
-/// `true` and `false` are accepted.
-bool _boolUserDefine(String key, Object? value) => switch (value) {
-  null || false || 'false' => false,
-  true || 'true' => true,
-  _ => throw ArgumentError(
-    'grin_native: user-define "$key" must be true or false, not "$value".',
-  ),
-};
+/// A boolean user-define: absent means [absent]; YAML booleans and the
+/// strings `true` and `false` are accepted.
+bool _boolUserDefine(String key, Object? value, {bool absent = false}) =>
+    switch (value) {
+      null => absent,
+      false || 'false' => false,
+      true || 'true' => true,
+      _ => throw ArgumentError(
+        'grin_native: user-define "$key" must be true or false, not "$value".',
+      ),
+    };
 
 /// Every file under `rust/` except cargo's `target/` output.
 Iterable<Uri> _sourceDependencies(Uri packageRoot) sync* {
