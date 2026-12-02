@@ -1475,6 +1475,95 @@ fn confirmed_height_of_a_send_without_change() {
     close(bob);
 }
 
+fn kernel_height(handle: u64, excess: &str, min_height: u64) -> Result<Value, (i32, Value)> {
+    call!(grin_tx_kernel_height(
+        handle,
+        cs(excess).as_ptr(),
+        min_height
+    ))
+}
+
+#[test]
+fn kernel_height_of_a_send_without_change() {
+    let tmp = tempfile::tempdir().unwrap();
+    // Height 4: one mature coinbase output of REWARD, sent whole, so Alice
+    // keeps no output that would give the send a confirmed height.
+    let (alice, bob) = alice_and_bob(tmp.path(), 4);
+    let s1 = init_send(
+        alice,
+        json!({
+            "amount": REWARD,
+            "min_confirms": 1,
+            "amount_includes_fee": true,
+            "recipient_address": address(bob),
+        }),
+    )
+    .unwrap();
+    let slate_id = s(&s1["slate_id"]).to_owned();
+    let s2 = receive(bob, &armored(&s1)).unwrap();
+    let s3 = finalize(alice, &armored(&s2), true).unwrap();
+    let excess = s(&s3["kernel_excess"]).to_owned();
+    // Mined straight away at height 5.
+    let mined_at = 5;
+    assert_eq!(mine(alice, 2), 7);
+
+    let a = entry(&txs(alice, true), &slate_id);
+    assert_eq!(a["confirmed"], true, "{a}");
+    assert!(a["confirmed_height"].is_null(), "{a}");
+    assert_eq!(a["kernel_excess"], excess.as_str());
+    let min = u(&a["kernel_lookup_min_height"]);
+    assert!(min <= mined_at, "{a}");
+
+    // Found: from the entry's lower bound, from the start of the chain,
+    // from the block itself, and by the other party.
+    for (handle, from) in [(alice, min), (alice, 0), (alice, mined_at), (bob, 0)] {
+        assert_eq!(
+            kernel_height(handle, &excess, from).unwrap(),
+            json!({ "height": mined_at }),
+            "from {from}"
+        );
+    }
+    // Upper case hex is the same excess.
+    assert_eq!(
+        kernel_height(alice, &excess.to_uppercase(), 0).unwrap(),
+        json!({ "height": mined_at })
+    );
+
+    // Not found: searching above the block, above the tip, or for a kernel
+    // that is not on the chain.
+    let unknown = format!("08{}", "11".repeat(32));
+    for (x, from) in [(&excess, mined_at + 1), (&excess, 1_000), (&unknown, 0)] {
+        assert_eq!(
+            kernel_height(alice, x, from).unwrap(),
+            json!({ "height": null }),
+            "{x} from {from}"
+        );
+    }
+
+    // Anything but 66 hex digits is refused before the node is asked.
+    for bad in [
+        String::new(),
+        excess[..64].to_owned(),
+        format!("{excess}00"),
+        format!("0x{}", &excess[2..]),
+        format!("{} ", &excess[1..]),
+        format!("zz{}", &excess[2..]),
+    ] {
+        assert_eq!(
+            code_of(kernel_height(alice, &bad, 0)),
+            INVALID_ARGUMENT,
+            "{bad:?}"
+        );
+    }
+    assert_eq!(
+        code_of(call!(grin_tx_kernel_height(alice, ptr::null(), 0))),
+        INVALID_ARGUMENT
+    );
+    assert_eq!(code_of(kernel_height(u64::MAX, &excess, 0)), INVALID_HANDLE);
+    close(alice);
+    close(bob);
+}
+
 /// The slate JSON inside an armored Slatepack `handle` can read.
 fn slate_json(handle: u64, armored: &str) -> Value {
     let d = decode(handle, armored).unwrap();

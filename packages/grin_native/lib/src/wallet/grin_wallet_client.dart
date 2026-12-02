@@ -680,6 +680,14 @@ class GrinWalletClient implements GrinWalletApi, Finalizable {
   }
 
   @override
+  Future<int?> kernelHeight({required String excess, int? minHeight}) {
+    _ensureOpen();
+    final nativeMinHeight = requireU64(minHeight ?? 0, 'minHeight');
+    final handle = _handle;
+    return _enqueue(() => _kernelHeight(handle, excess, nativeMinHeight));
+  }
+
+  @override
   Future<GrinPaymentProof> exportPaymentProof({int? txId, String? slateId}) {
     _ensureOpen();
     final handle = _handle;
@@ -1051,6 +1059,22 @@ class GrinWalletClient implements GrinWalletApi, Finalizable {
       );
     });
   });
+
+  static Future<int?> _kernelHeight(int handle, String excess, int minHeight) =>
+      Isolate.run(() {
+        return usingSecretArena((arena) {
+          final json = decodeJsonObject(
+            unwrapFfiResult(
+              bindings.grin_tx_kernel_height(
+                handle,
+                toCString(excess, arena),
+                minHeight,
+              ),
+            ),
+          );
+          return readOptionalInt(json['height'], 'height');
+        });
+      });
 
   static Future<GrinPaymentProof> _exportPaymentProof(
     int handle,

@@ -54,8 +54,8 @@ import 'grin_wallet_event.dart';
 /// [GrinNodeException] whose `details['reason']` is `network_disabled`, and
 /// no connection is opened. That covers [getChainHeight], [scan],
 /// [estimateFee], [initSend], [sendHttp], [receiveSlatepack],
-/// [issueInvoice], [processInvoice], [repost], [cancelTransaction] and
-/// [verifyPaymentProof]; [getBalance] and [getTransactions] with
+/// [issueInvoice], [processInvoice], [repost], [cancelTransaction],
+/// [kernelHeight] and [verifyPaymentProof]; [getBalance] and [getTransactions] with
 /// `refreshFromNode`; and [finalizeSlatepack] and [finalizeInvoice] with
 /// `broadcast`. The rest work from the wallet's own data.
 ///
@@ -388,6 +388,21 @@ abstract interface class GrinWalletApi {
   /// [GrinTransactionException] when it is confirmed, a coinbase or already
   /// cancelled.
   Future<void> cancelTransaction({int? txId, String? slateId});
+
+  /// The height of the block that holds the kernel with [excess], or null
+  /// when the node has no such kernel.
+  ///
+  /// [excess] is the hex `kernelExcess` of a [GrinTxLogEntry], 66 hex
+  /// digits; anything else throws [GrinInvalidArgumentException]. The node
+  /// searches from [minHeight], which should be the entry's
+  /// `kernelLookupMinHeight`; null or 0 searches the whole chain, and a
+  /// negative [minHeight] throws [ArgumentError].
+  ///
+  /// Use it for a confirmed entry whose `confirmedHeight` is null, such as
+  /// a send with no change: ask once and keep the answer. It asks the
+  /// wallet's node and changes no wallet state. Throws [GrinNodeException]
+  /// when the node cannot be reached.
+  Future<int?> kernelHeight({required String excess, int? minHeight});
 
   /// Exports the payment proof of a finalized send that asked for one.
   ///

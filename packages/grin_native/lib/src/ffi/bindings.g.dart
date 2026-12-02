@@ -187,6 +187,19 @@ external GrinFfiResult grin_tx_issue_invoice(
   ffi.Pointer<ffi.Char> args_json,
 );
 
+/// Returns `{"height": u64}`, the height of the block holding the kernel
+/// whose excess is `excess_hex` (66 hex digits), or `{"height": null}` when
+/// the node has no such kernel. The node searches from `min_height`; 0
+/// searches the whole chain.
+@ffi.Native<
+  GrinFfiResult Function(ffi.Uint64, ffi.Pointer<ffi.Char>, ffi.Uint64)
+>()
+external GrinFfiResult grin_tx_kernel_height(
+  int handle,
+  ffi.Pointer<ffi.Char> excess_hex,
+  int min_height,
+);
+
 /// Pays an I1 invoice, locks the inputs and returns the I2 Slatepack.
 @ffi.Native<
   GrinFfiResult Function(

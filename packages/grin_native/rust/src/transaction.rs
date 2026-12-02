@@ -1,5 +1,6 @@
 //! Transaction entry points: fee estimate, history, the S1/S2/S3 and
-//! I1/I2/I3 Slatepack flows, the synchronous HTTP send, repost and cancel.
+//! I1/I2/I3 Slatepack flows, the synchronous HTTP send, repost, cancel and
+//! the kernel height lookup.
 //!
 //! Locking: libwallet's `&mut WalletBackend` functions run with the wallet
 //! mutex held (`with_backend`). Functions that take the wallet `Arc`
@@ -19,12 +20,14 @@ use grin_core::core::Weighting;
 use grin_core::global;
 use grin_keychain::ExtKeychain;
 use grin_util::secp::key::SecretKey;
+use grin_util::secp::pedersen::Commitment;
 use grin_util::ToHex;
 use grin_wallet_impls::{HttpSlateSender, SlateSender};
 use grin_wallet_libwallet::api_impl::{foreign, owner};
 use grin_wallet_libwallet::{
-    Context, Error as LibwalletError, InitTxArgs, IssueInvoiceTxArgs, OutputStatus, Slate,
-    SlateState, SlatepackAddress, StoredProofInfo, TxLogEntry, TxLogEntryType, WalletBackend,
+    Context, Error as LibwalletError, InitTxArgs, IssueInvoiceTxArgs, NodeClient, OutputStatus,
+    Slate, SlateState, SlatepackAddress, StoredProofInfo, TxLogEntry, TxLogEntryType,
+    WalletBackend,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -1581,6 +1584,61 @@ pub unsafe extern "C" fn grin_tx_cancel(
     }
 }
 
+/// Hex length of a kernel excess, a 33-byte Pedersen commitment.
+const EXCESS_HEX_LEN: usize = 66;
+
+/// Reads a kernel excess written as exactly 66 hex digits. Anything else,
+/// including whitespace or a `0x` prefix, is an invalid argument.
+fn parse_excess(hex: &str) -> Result<Commitment, GrinError> {
+    let invalid = || {
+        GrinError::invalid_argument(format!(
+            "excess_hex must be {EXCESS_HEX_LEN} hex digits (a 33-byte kernel excess)"
+        ))
+    };
+    if hex.len() != EXCESS_HEX_LEN || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(invalid());
+    }
+    let bytes = grin_util::from_hex(hex).map_err(|_| invalid())?;
+    if bytes.len() != EXCESS_HEX_LEN / 2 {
+        return Err(invalid());
+    }
+    Ok(Commitment::from_vec(bytes))
+}
+
+#[derive(Serialize)]
+struct KernelHeightOut {
+    height: Option<u64>,
+}
+
+/// Returns `{"height": u64}`, the height of the block holding the kernel
+/// whose excess is `excess_hex` (66 hex digits), or `{"height": null}` when
+/// the node has no such kernel. The node searches from `min_height`; 0
+/// searches the whole chain.
+// The wallet mutex is only held to clone the node client.
+// # Safety
+// Every pointer argument must be NULL or point to a NUL-terminated string
+// that stays valid and unchanged until the call returns.
+#[no_mangle]
+pub unsafe extern "C" fn grin_tx_kernel_height(
+    handle: u64,
+    excess_hex: *const c_char,
+    min_height: u64,
+) -> GrinFfiResult {
+    ffi_guard! {
+        let session = get_session(handle)?;
+        let excess = parse_excess(read_str(&excess_hex, "excess_hex")?)?;
+        session.require_network()?;
+        let min = (min_height != 0).then_some(min_height);
+        let found = session
+            .node_client()?
+            .get_kernel(&excess, min, None)
+            .map_err(|e| GrinError::new(GrinErrorCode::Node, e.to_string()))?;
+        to_json(&KernelHeightOut {
+            height: found.map(|(_, height, _)| json_u64(height)),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1589,6 +1647,31 @@ mod tests {
     use grin_wallet_libwallet::{SlateVersion, VersionedSlate};
     use serde_json::{json, Value};
     use std::ffi::CString;
+
+    #[test]
+    fn excess_hex_must_be_66_hex_digits() {
+        let good = format!("08{}", "ab".repeat(32));
+        assert_eq!(parse_excess(&good).unwrap().0.to_vec(), from_hex(&good));
+        assert!(parse_excess(&good.to_uppercase()).is_ok());
+        for bad in [
+            String::new(),
+            good[..64].to_owned(),
+            format!("{good}00"),
+            format!("0x{}", &good[2..]),
+            format!(" {}", &good[1..]),
+            format!("+{}", &good[1..]),
+            format!("zz{}", &good[2..]),
+            // 66 bytes, but not 66 ASCII characters.
+            format!("\u{e9}{}", &good[2..]),
+        ] {
+            let e = parse_excess(&bad).unwrap_err();
+            assert_eq!(e.code, GrinErrorCode::InvalidArgument, "{bad:?}");
+        }
+    }
+
+    fn from_hex(s: &str) -> Vec<u8> {
+        grin_util::from_hex(s).unwrap()
+    }
 
     #[test]
     fn inputs_follow_from_the_fee() {

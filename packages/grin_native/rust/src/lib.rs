@@ -50,6 +50,6 @@ pub use crate::slatepack::grin_slatepack_decode;
 pub use crate::test_support::{grin_test_create_wallet, grin_test_mine_blocks, grin_test_panic};
 pub use crate::transaction::{
     grin_tx_cancel, grin_tx_estimate_fee, grin_tx_finalize_invoice, grin_tx_finalize_slatepack,
-    grin_tx_init_send, grin_tx_issue_invoice, grin_tx_process_invoice, grin_tx_receive_slatepack,
-    grin_tx_repost, grin_tx_send_http, grin_txs_get,
+    grin_tx_init_send, grin_tx_issue_invoice, grin_tx_kernel_height, grin_tx_process_invoice,
+    grin_tx_receive_slatepack, grin_tx_repost, grin_tx_send_http, grin_txs_get,
 };

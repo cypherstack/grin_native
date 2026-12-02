@@ -346,6 +346,16 @@ struct GrinFfiResult grin_tx_repost(uint64_t handle,
  */
 struct GrinFfiResult grin_tx_cancel(uint64_t handle, int64_t tx_id, const char *slate_id);
 
+/*
+ Returns `{"height": u64}`, the height of the block holding the kernel
+ whose excess is `excess_hex` (66 hex digits), or `{"height": null}` when
+ the node has no such kernel. The node searches from `min_height`; 0
+ searches the whole chain.
+ */
+struct GrinFfiResult grin_tx_kernel_height(uint64_t handle,
+                                           const char *excess_hex,
+                                           uint64_t min_height);
+
 #ifdef __cplusplus
 }  // extern "C"
 #endif  // __cplusplus

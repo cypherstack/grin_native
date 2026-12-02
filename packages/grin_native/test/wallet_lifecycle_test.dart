@@ -280,6 +280,7 @@ void main() {
       offline,
     );
     await expectLater(wallet.cancelTransaction(txId: 0), offline);
+    await expectLater(wallet.kernelHeight(excess: '08${'11' * 32}'), offline);
 
     // What needs no node still works.
     final balance = await wallet.getBalance(refreshFromNode: false);

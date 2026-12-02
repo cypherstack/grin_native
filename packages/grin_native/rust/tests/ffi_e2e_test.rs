@@ -1588,6 +1588,11 @@ fn network_disabled_opens_no_connection() {
         call!(grin_payment_proof_verify(h, some.as_ptr())),
         "verify proof",
     );
+    let excess = cs(&format!("08{}", "11".repeat(32)));
+    network_off(
+        call!(grin_tx_kernel_height(h, excess.as_ptr(), 0)),
+        "kernel height",
+    );
 
     // What needs no node still works.
     let b = call!(grin_wallet_get_balance(h, false, 1)).unwrap();

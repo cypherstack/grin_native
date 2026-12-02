@@ -466,6 +466,55 @@ void main() {
     );
   });
 
+  test('kernelHeight finds the block of a send without change', () async {
+    // Height 4: one mature coinbase output, sent whole with the fee taken
+    // out of it, so Alice keeps no output that would date the send.
+    final w = await setUpWallets(blocks: 4);
+    final s1 = await w.alice.initSend(
+      GrinSendArgs(
+        amount: reward,
+        minimumConfirmations: 1,
+        amountIncludesFee: true,
+        recipientAddress: w.bobAddress,
+      ),
+    );
+    final s2 = await w.bob.receiveSlatepack(s1.armoredSlatepack);
+    final s3 = await w.alice.finalizeSlatepack(s2.armoredSlatepack);
+    // The test chain mines the broadcast at once, at height 5.
+    expect(await GrinTestChain.mineBlocks(w.alice, 2), 7);
+
+    final sent = await entryFor(w.alice, s1.slateId, refresh: true);
+    expect(sent.confirmed, isTrue);
+    expect(sent.confirmedHeight, isNull);
+    expect(sent.kernelExcess, s3.kernelExcess);
+    expect(
+      await w.alice.kernelHeight(
+        excess: sent.kernelExcess!,
+        minHeight: sent.kernelLookupMinHeight,
+      ),
+      5,
+    );
+    expect(await w.alice.kernelHeight(excess: s3.kernelExcess), 5);
+    expect(await w.bob.kernelHeight(excess: s3.kernelExcess, minHeight: 0), 5);
+
+    // Searching above the block, or for a kernel that is not on the chain,
+    // finds nothing.
+    expect(
+      await w.alice.kernelHeight(excess: s3.kernelExcess, minHeight: 6),
+      isNull,
+    );
+    expect(await w.alice.kernelHeight(excess: '08${'11' * 32}'), isNull);
+
+    await expectLater(
+      w.alice.kernelHeight(excess: s3.kernelExcess.substring(2)),
+      throwsA(isA<GrinInvalidArgumentException>()),
+    );
+    await expectLater(
+      w.alice.kernelHeight(excess: 'zz${s3.kernelExcess.substring(2)}'),
+      throwsA(isA<GrinInvalidArgumentException>()),
+    );
+  });
+
   test('payment proof: export, verify, tamper', () async {
     final w = await setUpWallets();
     final amount = BigInt.from(25) * grin;
