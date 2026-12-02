@@ -20,6 +20,14 @@
 //! that has started always runs to the end, so a cancel can wait for up to
 //! one batch (10,001 blocks, including its node requests).
 //!
+//! `grin_wallet_scan_progress` reports two heights. `scanned_height` also
+//! takes estimates from libwallet's progress messages in the middle of a
+//! batch, so it can run ahead of what is saved. `saved_height` only moves
+//! once a batch is committed: it is the last height of the last saved
+//! batch, one below the start height until the first batch is saved. A
+//! scan that is killed part way can be resumed from one above it without
+//! missing anything.
+//!
 //! A cancel only reaches a scan that is running: with no scan running
 //! `grin_wallet_scan_cancel` does nothing, and every scan starts with the
 //! cancel request cleared. Closing the handle stops a running scan and keeps
@@ -55,6 +63,7 @@ struct ProgressOut {
     cancel_requested: bool,
     start_height: u64,
     scanned_height: u64,
+    saved_height: u64,
     tip_height: u64,
     progress_pct: u8,
 }
@@ -134,8 +143,8 @@ enum BatchesEnd {
 
 /// Scans `start..=tip` batch by batch, saving the last scanned block after
 /// each batch and stopping before the next one once a cancel or close
-/// arrives. `scanned` is kept at the last height of the last saved batch,
-/// also when this returns an error.
+/// arrives. `scanned` and the progress `saved_height` are kept at the last
+/// height of the last saved batch, also when this returns an error.
 #[allow(clippy::too_many_arguments)]
 fn scan_batches(
     session: &WalletSession,
@@ -180,6 +189,7 @@ fn scan_batches(
             batch.save_last_scanned_block(info)?;
             batch.commit()?;
         }
+        state.saved_height.store(batch_end, Ordering::Release);
         *scanned = batch_end;
         state.scanned_height.fetch_max(batch_end, Ordering::AcqRel);
         after_batch(session, batch_end);
@@ -256,6 +266,7 @@ pub extern "C" fn grin_wallet_scan(
         let mut scanned = effective_start.saturating_sub(1).min(tip);
         state.tip_height.store(tip, Ordering::Release);
         state.scanned_height.store(scanned, Ordering::Release);
+        state.saved_height.store(scanned, Ordering::Release);
 
         let (tx, rx) = mpsc::channel();
         let result = std::thread::scope(|scope| {
@@ -310,7 +321,9 @@ pub extern "C" fn grin_wallet_get_last_scanned_height(handle: u64) -> GrinFfiRes
     }
 }
 
-/// Reads the scan progress atomics. Takes no wallet lock.
+/// Reads the scan progress atomics. Takes no wallet lock. `scanned_height`
+/// may be an estimate during a batch; `saved_height` is the last height of
+/// the last batch saved to the wallet database.
 #[no_mangle]
 pub extern "C" fn grin_wallet_scan_progress(handle: u64) -> GrinFfiResult {
     ffi_guard! {
@@ -321,6 +334,7 @@ pub extern "C" fn grin_wallet_scan_progress(handle: u64) -> GrinFfiResult {
             cancel_requested: s.cancel_requested(),
             start_height: s.start_height.load(Ordering::Acquire),
             scanned_height: s.scanned_height.load(Ordering::Acquire),
+            saved_height: s.saved_height.load(Ordering::Acquire),
             tip_height: s.tip_height.load(Ordering::Acquire),
             progress_pct: s.progress_pct(),
         })

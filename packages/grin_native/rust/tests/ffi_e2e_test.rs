@@ -799,6 +799,81 @@ fn scan_cancels_between_batches() {
 }
 
 #[test]
+fn saved_height_follows_saved_batches() {
+    let tmp = tempfile::tempdir().unwrap();
+    let chain = tmp.path().join("chain");
+    let dir = tmp.path().join("w");
+    let w = test_wallet(&chain, &dir, "w");
+    assert_eq!(progress(w)["saved_height"], 0);
+    call!(grin_test_mine_blocks(w, 10)).unwrap();
+
+    // Three heights per batch: 1-3, 4-6, 7-9, 10. After each batch is
+    // saved the progress names exactly that batch's last height, and so
+    // does the wallet database. The hook cancels after the batch ending at
+    // 6.
+    let seen: Arc<Mutex<Vec<(u64, Value, u64)>>> = Arc::default();
+    let log = seen.clone();
+    let hooked = set_scan_test_hooks(
+        w,
+        3,
+        Some(Box::new(move |height| {
+            let p = progress(w);
+            let db = last_scanned_block(w).height;
+            log.lock().unwrap().push((height, p, db));
+            if height == 6 {
+                call!(grin_wallet_scan_cancel(w)).unwrap();
+            }
+        })),
+    );
+    assert!(hooked);
+    let e = call!(grin_wallet_scan(w, 0, false)).unwrap_err();
+    assert_eq!(e.0, CANCELLED, "{}", e.1);
+    assert_eq!(e.1["details"]["scanned_height"], 6, "{}", e.1);
+    let seen = std::mem::take(&mut *seen.lock().unwrap());
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    for (height, p, db) in &seen {
+        assert_eq!(p["is_scanning"], true, "{p}");
+        assert_eq!(p["saved_height"].as_u64().unwrap(), *height, "{p}");
+        assert_eq!(db, height);
+        assert!(p["scanned_height"].as_u64().unwrap() >= *height, "{p}");
+    }
+    assert_eq!(seen[0].0, 3);
+    assert_eq!(seen[1].0, 6);
+    // After the cancel the batch starting at 7 never ran.
+    let p = progress(w);
+    assert_eq!(p["is_scanning"], false);
+    assert_eq!(p["saved_height"], 6);
+    assert_eq!(p["scanned_height"], 6);
+    assert_eq!(last_scanned_block(w).height, 6);
+
+    // Until the first batch is saved the saved height is one below the
+    // start: here the node refuses the first batch of a scan from 7.
+    set_scan_test_hooks(w, 3, None);
+    assert!(refuse_next_range(w));
+    let e = call!(grin_wallet_scan(w, 7, false)).unwrap_err();
+    assert_ne!(e.0, CANCELLED, "{}", e.1);
+    assert_eq!(e.1["details"]["scanned_height"], 6, "{}", e.1);
+    let p = progress(w);
+    assert_eq!(p["start_height"], 7);
+    assert_eq!(p["saved_height"], 6);
+
+    // Resuming from one above the saved height finishes the job.
+    let v = call!(grin_wallet_scan(w, 7, false)).unwrap();
+    assert_eq!(v, json!({"scanned_height": 10, "tip_height": 10}));
+    assert_eq!(progress(w)["saved_height"], 10);
+
+    // A start beyond the tip has nothing to scan; the saved height is held
+    // at the tip.
+    set_scan_test_hooks(w, 0, None);
+    let v = call!(grin_wallet_scan(w, 50, false)).unwrap();
+    assert_eq!(v, json!({"scanned_height": 10, "tip_height": 10}));
+    let p = progress(w);
+    assert_eq!(p["start_height"], 50);
+    assert_eq!(p["saved_height"], 10);
+    close(w);
+}
+
+#[test]
 fn second_scan_is_busy_while_one_runs() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("w");

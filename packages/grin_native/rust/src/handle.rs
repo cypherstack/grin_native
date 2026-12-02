@@ -59,6 +59,10 @@ pub enum ScanStart {
 pub struct ScanProgressState {
     flags: AtomicU8,
     pub scanned_height: AtomicU64,
+    /// The last height of the last batch the scan saved to the wallet
+    /// database. Unlike `scanned_height` it never takes an estimate from a
+    /// progress message, so a scan resumed from one above it misses nothing.
+    pub saved_height: AtomicU64,
     pub tip_height: AtomicU64,
     pub start_height: AtomicU64,
 }
@@ -122,11 +126,14 @@ impl ScanProgressState {
         self.should_stop()
     }
 
-    /// Resets the heights for a scan that is starting at `start`.
+    /// Resets the heights for a scan that is starting at `start`. Nothing
+    /// is saved yet, so the saved height is one below the start.
     pub fn reset(&self, start: u64) {
         self.start_height.store(start, Ordering::Release);
         self.tip_height.store(0, Ordering::Release);
         self.scanned_height.store(0, Ordering::Release);
+        self.saved_height
+            .store(start.saturating_sub(1), Ordering::Release);
     }
 
     /// Percentage of the current or last scan range covered, 0 to 100.
@@ -665,6 +672,18 @@ mod tests {
         assert_eq!(s.progress_pct(), 50);
         s.scanned_height.store(500, Ordering::Release);
         assert_eq!(s.progress_pct(), 100);
+    }
+
+    #[test]
+    fn reset_puts_the_saved_height_below_the_start() {
+        let s = ScanProgressState::default();
+        assert_eq!(s.saved_height.load(Ordering::Acquire), 0);
+        s.reset(10);
+        assert_eq!(s.saved_height.load(Ordering::Acquire), 9);
+        s.reset(1);
+        assert_eq!(s.saved_height.load(Ordering::Acquire), 0);
+        s.reset(0);
+        assert_eq!(s.saved_height.load(Ordering::Acquire), 0);
     }
 
     #[test]

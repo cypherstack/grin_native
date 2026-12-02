@@ -52,6 +52,7 @@ void main() {
     expect((await bob.getBalance(minimumConfirmations: 1)).total, BigInt.zero);
 
     expect(alice.scanProgress().isScanning, isFalse);
+    expect(alice.scanProgress().savedHeight, 0);
     final result = await alice.scan();
     expect(result.tipHeight, height);
     expect(result.scannedHeight, result.tipHeight);
@@ -60,6 +61,7 @@ void main() {
     final progress = alice.scanProgress();
     expect(progress.isScanning, isFalse);
     expect(progress.tipHeight, height);
+    expect(progress.savedHeight, height);
     expect(progress.progressPct, 100);
 
     await Future<void>.delayed(Duration.zero);

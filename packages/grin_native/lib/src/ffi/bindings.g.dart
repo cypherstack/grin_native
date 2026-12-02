@@ -354,7 +354,9 @@ external GrinFfiResult grin_wallet_scan(
 @ffi.Native<GrinFfiResult Function(ffi.Uint64)>()
 external GrinFfiResult grin_wallet_scan_cancel(int handle);
 
-/// Reads the scan progress atomics. Takes no wallet lock.
+/// Reads the scan progress atomics. Takes no wallet lock. `scanned_height`
+/// may be an estimate during a batch; `saved_height` is the last height of
+/// the last batch saved to the wallet database.
 @ffi.Native<GrinFfiResult Function(ffi.Uint64)>()
 external GrinFfiResult grin_wallet_scan_progress(int handle);
 

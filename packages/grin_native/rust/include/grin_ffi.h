@@ -218,7 +218,9 @@ struct GrinFfiResult grin_wallet_scan(uint64_t handle,
 struct GrinFfiResult grin_wallet_get_last_scanned_height(uint64_t handle);
 
 /*
- Reads the scan progress atomics. Takes no wallet lock.
+ Reads the scan progress atomics. Takes no wallet lock. `scanned_height`
+ may be an estimate during a batch; `saved_height` is the last height of
+ the last batch saved to the wallet database.
  */
 struct GrinFfiResult grin_wallet_scan_progress(uint64_t handle);
 

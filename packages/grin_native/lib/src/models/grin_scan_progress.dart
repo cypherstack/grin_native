@@ -8,6 +8,7 @@ final class GrinScanProgress {
     required this.cancelRequested,
     required this.startHeight,
     required this.scannedHeight,
+    required this.savedHeight,
     required this.tipHeight,
     required this.progressPct,
   });
@@ -19,6 +20,7 @@ final class GrinScanProgress {
       cancelRequested: readBool(json['cancel_requested'], 'cancel_requested'),
       startHeight: readInt(json['start_height'], 'start_height'),
       scannedHeight: readInt(json['scanned_height'], 'scanned_height'),
+      savedHeight: readInt(json['saved_height'], 'saved_height'),
       tipHeight: readInt(json['tip_height'], 'tip_height'),
       progressPct: readInt(json['progress_pct'], 'progress_pct'),
     );
@@ -38,6 +40,12 @@ final class GrinScanProgress {
   /// scanner. It equals [tipHeight] when the scan has finished.
   final int scannedHeight;
 
+  /// The last height of the last batch the current or most recent scan
+  /// saved to the wallet database. A scan resumed from one above it misses
+  /// nothing. One below [startHeight] until the first batch is saved, and 0
+  /// before any scan.
+  final int savedHeight;
+
   /// The chain tip the scan runs to.
   final int tipHeight;
 
@@ -51,6 +59,7 @@ final class GrinScanProgress {
       other.cancelRequested == cancelRequested &&
       other.startHeight == startHeight &&
       other.scannedHeight == scannedHeight &&
+      other.savedHeight == savedHeight &&
       other.tipHeight == tipHeight &&
       other.progressPct == progressPct;
 
@@ -60,6 +69,7 @@ final class GrinScanProgress {
     cancelRequested,
     startHeight,
     scannedHeight,
+    savedHeight,
     tipHeight,
     progressPct,
   );
@@ -67,5 +77,5 @@ final class GrinScanProgress {
   @override
   String toString() =>
       'GrinScanProgress(isScanning: $isScanning, $scannedHeight/$tipHeight, '
-      '$progressPct%)';
+      'saved: $savedHeight, $progressPct%)';
 }

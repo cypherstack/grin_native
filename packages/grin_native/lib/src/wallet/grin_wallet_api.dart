@@ -139,6 +139,11 @@ abstract interface class GrinWalletApi {
   ///
   /// A direct call that is not queued and takes no wallet lock, so it
   /// answers while a scan runs.
+  ///
+  /// `scannedHeight` can be an estimate taken in the middle of a batch, so
+  /// it may run ahead of what is saved. `savedHeight` only moves when a
+  /// batch is saved to the wallet database: to keep a resume point while a
+  /// scan runs, store `savedHeight` and start the next [scan] one above it.
   GrinScanProgress scanProgress();
 
   /// Stops every [scan] that has been called and has not completed yet. A

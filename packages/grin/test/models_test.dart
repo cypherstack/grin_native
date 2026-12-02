@@ -140,6 +140,33 @@ void main() {
       );
     });
 
+    test('GrinScanProgress.fromJson reads saved_height', () {
+      final json = <String, Object?>{
+        'is_scanning': true,
+        'cancel_requested': false,
+        'start_height': 1,
+        'scanned_height': 15000,
+        'saved_height': 10001,
+        'tip_height': 30000,
+        'progress_pct': 49,
+      };
+      final progress = GrinScanProgress.fromJson(json);
+      expect(progress.scannedHeight, 15000);
+      expect(progress.savedHeight, 10001);
+      expect(progress.toString(), contains('saved: 10001'));
+      expect(progress, GrinScanProgress.fromJson(Map.of(json)));
+      expect(
+        GrinScanProgress.fromJson(Map.of(json)).hashCode,
+        progress.hashCode,
+      );
+      final other = GrinScanProgress.fromJson({...json, 'saved_height': 1});
+      expect(progress, isNot(equals(other)));
+      expect(
+        () => GrinScanProgress.fromJson({...json}..remove('saved_height')),
+        throwsFormatException,
+      );
+    });
+
     test('a missing key is a FormatException', () {
       expect(
         () => GrinScanResult.fromJson({'scanned_height': 1}),
