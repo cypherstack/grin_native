@@ -1973,3 +1973,110 @@ fn cancel_a_late_locked_send() {
     close(alice);
     close(bob);
 }
+
+/// A send or an invoice the wallet makes to itself leaves two log entries
+/// under one slate id. Cancelling either one, by slate id or by tx id,
+/// cancels both and unlocks the inputs, and the slate cannot be received
+/// or finalized again. A refresh after the TTL cancels both halves too.
+#[test]
+fn cancel_a_transaction_to_self() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (alice, bob) = alice_and_bob(tmp.path(), 5);
+    let spendable = u(&balance(alice, true)["amount_currently_spendable"]);
+    let amount = 10 * GRIN;
+    let kinds = |slate_id: &str| {
+        let mut k: Vec<String> = entries(alice, slate_id)
+            .iter()
+            .map(|t| s(&t["type"]).to_owned())
+            .collect();
+        k.sort();
+        k
+    };
+    let both = |sent: &str, received: &str| vec![received.to_owned(), sent.to_owned()];
+    let released = || {
+        let b = balance(alice, false);
+        assert_eq!(u(&b["amount_currently_spendable"]), spendable, "{b}");
+        assert_eq!(u(&b["amount_locked"]), 0, "{b}");
+        assert_eq!(u(&b["amount_awaiting_finalization"]), 0, "{b}");
+    };
+
+    // A Slatepack send received by the same wallet, cancelled by slate id.
+    let s1 = init_send(alice, json!({"amount": amount, "min_confirms": 1})).unwrap();
+    let slate_id = s(&s1["slate_id"]).to_owned();
+    let s2 = receive(alice, &armored(&s1)).unwrap();
+    assert_eq!(kinds(&slate_id), both("TxSent", "TxReceived"));
+    assert_eq!(
+        cancel(alice, &slate_id).unwrap(),
+        json!({"cancelled": true})
+    );
+    assert_eq!(
+        kinds(&slate_id),
+        both("TxSentCancelled", "TxReceivedCancelled")
+    );
+    released();
+    // Nothing is left to cancel, and the slate goes no further.
+    assert_eq!(code_of(cancel(alice, &slate_id)), TRANSACTION);
+    let e = receive(alice, &armored(&s1)).unwrap_err();
+    assert_eq!(e.0, TRANSACTION, "{}", e.1);
+    assert!(finalize(alice, &armored(&s2), false).is_err());
+    assert_eq!(
+        kinds(&slate_id),
+        both("TxSentCancelled", "TxReceivedCancelled")
+    );
+    released();
+
+    // Cancelling the received half by tx id takes the sent half with it.
+    let s1 = init_send(alice, json!({"amount": amount, "min_confirms": 1})).unwrap();
+    let slate_id = s(&s1["slate_id"]).to_owned();
+    receive(alice, &armored(&s1)).unwrap();
+    let received = entries(alice, &slate_id)
+        .into_iter()
+        .find(|t| t["type"] == "TxReceived")
+        .unwrap();
+    let v = call!(grin_tx_cancel(
+        alice,
+        u(&received["id"]) as i64,
+        ptr::null()
+    ))
+    .unwrap();
+    assert_eq!(v, json!({"cancelled": true}));
+    assert_eq!(
+        kinds(&slate_id),
+        both("TxSentCancelled", "TxReceivedCancelled")
+    );
+    released();
+
+    // The wallet's own invoice, paid by itself and cancelled by slate id.
+    let i1 = issue_invoice(alice, amount);
+    let own_id = s(&i1["slate_id"]).to_owned();
+    let i2 = process_invoice(alice, &armored(&i1)).unwrap();
+    assert_eq!(kinds(&own_id), both("TxSent", "TxReceived"));
+    assert_eq!(cancel(alice, &own_id).unwrap(), json!({"cancelled": true}));
+    assert_eq!(
+        kinds(&own_id),
+        both("TxSentCancelled", "TxReceivedCancelled")
+    );
+    released();
+    assert!(finalize_invoice(alice, &armored(&i2), false).is_err());
+    released();
+
+    // A self-send whose TTL runs out: the refresh cancels both halves.
+    let s1 = init_send(
+        alice,
+        json!({"amount": amount, "min_confirms": 1, "ttl_blocks": 2}),
+    )
+    .unwrap();
+    let slate_id = s(&s1["slate_id"]).to_owned();
+    receive(alice, &armored(&s1)).unwrap();
+    mine(bob, 3);
+    txs(alice, true);
+    assert_eq!(
+        kinds(&slate_id),
+        both("TxSentCancelled", "TxReceivedCancelled")
+    );
+    let b = balance(alice, true);
+    assert_eq!(u(&b["amount_locked"]), 0, "{b}");
+    assert_eq!(u(&b["amount_awaiting_finalization"]), 0, "{b}");
+    close(alice);
+    close(bob);
+}
