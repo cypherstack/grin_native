@@ -1033,6 +1033,7 @@ fn synchronous_http_send_refuses_a_tampered_answer() {
     let e = attempt(url, true);
     server.join().unwrap();
     assert_eq!(e.0, TRANSACTION, "{}", e.1);
+    assert_eq!(e.1["details"]["reason"], "bad_answer", "{}", e.1);
     assert!(
         s(&e.1["message"]).contains("other than the one requested"),
         "{}",
@@ -1045,6 +1046,7 @@ fn synchronous_http_send_refuses_a_tampered_answer() {
     let e = attempt(url, true);
     server.join().unwrap();
     assert_eq!(e.0, TRANSACTION, "{}", e.1);
+    assert_eq!(e.1["details"]["reason"], "bad_answer", "{}", e.1);
     assert!(s(&e.1["message"]).contains("dropped"), "{}", e.1);
     unchanged();
 
@@ -1059,6 +1061,7 @@ fn synchronous_http_send_refuses_a_tampered_answer() {
     let e = attempt(url, false);
     server.join().unwrap();
     assert_eq!(e.0, SLATE, "{}", e.1);
+    assert_eq!(e.1["details"]["reason"], "bad_answer", "{}", e.1);
     assert!(s(&e.1["message"]).contains("kernel features"), "{}", e.1);
     unchanged();
 
@@ -1181,6 +1184,7 @@ fn synchronous_http_send() {
     )
     .unwrap_err();
     assert_eq!(e.0, HTTP, "{}", e.1);
+    assert_ne!(e.1["details"]["reason"], "bad_answer", "{}", e.1);
     let b = balance(alice, false);
     assert_eq!(u(&b["amount_currently_spendable"]), before);
     assert_eq!(u(&b["amount_locked"]), 0);

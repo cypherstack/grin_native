@@ -62,8 +62,9 @@ import 'grin_wallet_event.dart';
 /// Before the first of those calls reaches a node, the wallet asks it for
 /// its network's genesis block. A node on another network fails the call
 /// with a [GrinNodeException] whose [GrinException.wrongNetwork] is true,
-/// and every later call asks again. A node that does not answer is not
-/// checked until it does; the call reports it as it would anyway.
+/// and every later call asks again. A node that does not answer the check
+/// is asked again after five minutes; calls meanwhile go ahead and report
+/// its errors as they would anyway.
 ///
 /// Call [close] when you are done.
 abstract interface class GrinWalletApi {
@@ -274,7 +275,8 @@ abstract interface class GrinWalletApi {
   /// keep a plain kernel and the TTL this wallet set, and when a payment
   /// proof was requested it must carry one for exactly the requested
   /// address. An answer that fails those checks throws [GrinSlateException]
-  /// or [GrinTransactionException] and leaves nothing in the history.
+  /// or [GrinTransactionException] whose [GrinException.badAnswer] is true,
+  /// and leaves nothing in the history.
   ///
   /// A clearnet `http(s)://` target without a SOCKS proxy is reached
   /// directly, so the recipient's server learns the device's IP address.

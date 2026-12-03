@@ -395,6 +395,16 @@ fn check_returned_slate(returned: &Slate, issued_ttl: Option<u64>) -> Result<(),
 /// address; without one, the S2 must carry none. The Slatepack flow gets
 /// this from libwallet because it locks with the S1; the synchronous send
 /// locks with the S2, so it has to check first.
+/// Marks a refused answer from an HTTP recipient, so the caller can tell it
+/// from a failure of this wallet's own: `details.reason` is "bad_answer".
+/// A recipient that could not be reached stays an Http error.
+fn tag_bad_answer(e: GrinError) -> GrinError {
+    if e.code == GrinErrorCode::Http {
+        return e;
+    }
+    e.with_details(serde_json::json!({"reason": "bad_answer"}))
+}
+
 fn check_returned_proof(s1: &Slate, s2: &Slate) -> Result<(), GrinError> {
     let refused = |what: &str| GrinError::new(GrinErrorCode::Transaction, what.to_owned());
     match (&s1.payment_proof, &s2.payment_proof) {
@@ -1182,7 +1192,7 @@ pub unsafe extern "C" fn grin_tx_send_http(handle: u64, args_json: *const c_char
                     forget_context(w, mask, &s1.id);
                     Ok(())
                 });
-                return Err(e);
+                return Err(tag_bad_answer(e));
             }
         };
         let s3 = with_backend(&session, |w, mask| {

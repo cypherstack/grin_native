@@ -110,6 +110,11 @@ sealed class GrinException implements Exception {
   /// the wallet's: it does not have this network's genesis block.
   bool get wrongNetwork => details?['reason'] == 'wrong_network';
 
+  /// True when an HTTP send refused the recipient's answer: it changed the
+  /// kernel or the TTL, or left out the payment proof asked for. Nothing is
+  /// locked or sent.
+  bool get badAnswer => details?['reason'] == 'bad_answer';
+
   /// The last height a scan saved before it stopped, when the error says so.
   ///
   /// A cancelled scan reports it, and so does a scan that failed part way,
