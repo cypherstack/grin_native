@@ -106,6 +106,10 @@ sealed class GrinException implements Exception {
   /// Nothing is locked or sent; review the send again.
   bool get termsChanged => details?['reason'] == 'terms_changed';
 
+  /// True when the node answered that it is on another Grin network than
+  /// the wallet's: it does not have this network's genesis block.
+  bool get wrongNetwork => details?['reason'] == 'wrong_network';
+
   /// The last height a scan saved before it stopped, when the error says so.
   ///
   /// A cancelled scan reports it, and so does a scan that failed part way,

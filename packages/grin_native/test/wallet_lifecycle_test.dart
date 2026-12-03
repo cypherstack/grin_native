@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:grin_native/grin_native.dart';
@@ -324,6 +325,88 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(node.connections, after);
     expect(peer.connections, 0);
+  });
+
+  test('testNodeConnection checks the network when given one', () async {
+    // Excess of the mainnet genesis block's coinbase kernel.
+    const genesis =
+        '096385d86c5cfda718aa0b7295be0adf7e5ac051edfe130593a2a257f09f78a3b1';
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final asked = <String>[];
+    server.listen((request) async {
+      final body = jsonDecode(
+        await utf8.decoder.bind(request).join(),
+      ) as Map<String, Object?>;
+      final params = body['params'];
+      final Object result = switch (body['method']) {
+        'get_version' => {
+          'Ok': {'node_version': '5.3.3', 'block_header_version': 2},
+        },
+        'get_tip' => {
+          'Ok': {
+            'height': 100,
+            'last_block_pushed': '00',
+            'prev_block_to_last': '00',
+            'total_difficulty': 1,
+          },
+        },
+        'get_kernel' when params is List && params.first == genesis => () {
+          asked.add(genesis);
+          // Only the height is read; the kernel is the mainnet genesis one.
+          return {
+            'Ok': {
+              'tx_kernel': {
+                'features': 'Coinbase',
+                'excess': genesis,
+                'excess_sig':
+                    '50d029ab1ce0fa793cc0d5e86fc76f69121636a56b21ba71ba640c2a486a2a14'
+                    '43fdbcb2e4f615a8fd1216b3293ffada50844b43f40b6c1bbcfbd4a6e96775ed',
+              },
+              'height': 0,
+              'mmr_index': 1,
+            },
+          };
+        }(),
+        'get_kernel' => () {
+          asked.add('other');
+          return {'Err': 'NotFound'};
+        }(),
+        _ => throw StateError('unexpected ${body['method']}'),
+      };
+      request.response
+        ..headers.contentType = ContentType.json
+        ..write(
+          jsonEncode({'jsonrpc': '2.0', 'id': body['id'], 'result': result}),
+        );
+      await request.response.close();
+    });
+    final url = 'http://127.0.0.1:${server.port}';
+
+    final info = await GrinWalletClient.testNodeConnection(
+      nodeUrl: url,
+      network: GrinNetwork.mainnet,
+    );
+    expect(info.height, 100);
+    await expectLater(
+      GrinWalletClient.testNodeConnection(
+        nodeUrl: url,
+        network: GrinNetwork.testnet,
+      ),
+      throwsA(
+        isA<GrinNodeException>().having(
+          (e) => e.wrongNetwork,
+          'wrongNetwork',
+          isTrue,
+        ),
+      ),
+    );
+    expect(asked, [genesis, 'other']);
+    expect(
+      (await GrinWalletClient.testNodeConnection(nodeUrl: url)).height,
+      100,
+    );
+    expect(asked, hasLength(2));
   });
 
   test('testNodeConnection reports an unreachable node', () async {

@@ -59,6 +59,12 @@ import 'grin_wallet_event.dart';
 /// `refreshFromNode`; and [finalizeSlatepack] and [finalizeInvoice] with
 /// `broadcast`. The rest work from the wallet's own data.
 ///
+/// Before the first of those calls reaches a node, the wallet asks it for
+/// its network's genesis block. A node on another network fails the call
+/// with a [GrinNodeException] whose [GrinException.wrongNetwork] is true,
+/// and every later call asks again. A node that does not answer is not
+/// checked until it does; the call reports it as it would anyway.
+///
 /// Call [close] when you are done.
 abstract interface class GrinWalletApi {
   /// The directory the wallet was opened from, as it was given.

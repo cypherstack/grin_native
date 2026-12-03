@@ -7,7 +7,10 @@ use grin_wallet_libwallet::api_impl::owner;
 use grin_wallet_libwallet::NodeClient;
 use serde::Serialize;
 
-use crate::config::{check_tip_height, NodeSettings, DEFAULT_REQUEST_TIMEOUT_SECS};
+use crate::config::{
+    chain_type_from_u8, check_tip_height, node_on_chain, wrong_network, NodeSettings,
+    DEFAULT_REQUEST_TIMEOUT_SECS,
+};
 use crate::error::{
     json_u64, read_opt_nonempty, read_str, to_json, GrinError, GrinErrorCode, GrinFfiResult,
 };
@@ -92,8 +95,12 @@ pub extern "C" fn grin_wallet_get_balance(
     }
 }
 
-/// Checks a node without a wallet: `get_version` then `get_tip`. Neither call
-/// reads the chain type, so this needs no network parameter.
+/// Checks a node without a wallet: `get_version`, then `get_tip`. With a
+/// `network` of 0 (mainnet) or 1 (testnet) it then asks for that chain's
+/// genesis kernel at height 0, because both networks answer the first two
+/// calls; a node on another chain fails with a Node error whose
+/// `details.reason` is "wrong_network". A negative `network` skips that
+/// check, and the test chains (2 and 3) have none.
 // # Safety
 // Every pointer argument must be NULL or point to a NUL-terminated string
 // that stays valid and unchanged until the call returns.
@@ -102,11 +109,20 @@ pub unsafe extern "C" fn grin_node_test_connection(
     node_url: *const c_char,
     api_secret: *const c_char,
     socks_proxy: *const c_char,
+    network: i32,
 ) -> GrinFfiResult {
     ffi_guard! {
         let url = read_str(&node_url, "node_url")?;
         let secret = read_opt_nonempty(&api_secret, "api_secret")?;
         let proxy = read_opt_nonempty(&socks_proxy, "socks_proxy")?;
+        let chain = if network < 0 {
+            None
+        } else {
+            let value = u8::try_from(network).map_err(|_| {
+                GrinError::invalid_argument(format!("network must be 0 to 3 or negative, got {network}"))
+            })?;
+            Some(chain_type_from_u8(value)?)
+        };
         let settings = NodeSettings::new(
             url,
             secret,
@@ -120,6 +136,11 @@ pub unsafe extern "C" fn grin_node_test_connection(
         })?;
         let (height, hash) = client.get_chain_tip().map_err(node_error)?;
         check_tip_height(height).map_err(node_error)?;
+        if let Some(chain) = chain {
+            if !node_on_chain(&mut client, chain).map_err(node_error)? {
+                return Err(wrong_network(chain));
+            }
+        }
         to_json(&NodeTestOut {
             node_version: version.node_version,
             block_header_version: version.block_header_version,

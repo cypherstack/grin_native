@@ -101,12 +101,17 @@ struct GrinFfiResult grin_wallet_get_balance(uint64_t handle,
                                              uint64_t min_confirms);
 
 /*
- Checks a node without a wallet: `get_version` then `get_tip`. Neither call
- reads the chain type, so this needs no network parameter.
+ Checks a node without a wallet: `get_version`, then `get_tip`. With a
+ `network` of 0 (mainnet) or 1 (testnet) it then asks for that chain's
+ genesis kernel at height 0, because both networks answer the first two
+ calls; a node on another chain fails with a Node error whose
+ `details.reason` is "wrong_network". A negative `network` skips that
+ check, and the test chains (2 and 3) have none.
  */
 struct GrinFfiResult grin_node_test_connection(const char *node_url,
                                                const char *api_secret,
-                                               const char *socks_proxy);
+                                               const char *socks_proxy,
+                                               int32_t network);
 
 /*
  Creates a wallet in `<wallet_dir>/wallet_data` and opens it. `mnemonic`

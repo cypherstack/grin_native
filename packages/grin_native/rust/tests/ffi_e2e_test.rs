@@ -4,6 +4,7 @@
 #![cfg(feature = "test-utils")]
 
 use std::ffi::{c_void, CStr, CString};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::os::raw::c_char;
 use std::path::{Path, PathBuf};
@@ -13,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use grin_core::global::ChainTypes;
 use grin_ffi::test_support::{refuse_next_range, retain_session, set_scan_test_hooks};
 use grin_ffi::*;
 use grin_wallet_libwallet::{ScannedBlockInfo, WalletInitStatus};
@@ -619,6 +621,7 @@ fn network_settings() {
             cs(UNREACHABLE_NODE).as_ptr(),
             ptr::null(),
             ptr::null(),
+            -1,
         ))),
         NODE
     );
@@ -626,7 +629,8 @@ fn network_settings() {
         code_of(call!(grin_node_test_connection(
             ptr::null(),
             ptr::null(),
-            ptr::null()
+            ptr::null(),
+            -1,
         ))),
         INVALID_ARGUMENT
     );
@@ -634,6 +638,7 @@ fn network_settings() {
         cs(with_password).as_ptr(),
         ptr::null(),
         ptr::null(),
+        -1,
     ))
     .unwrap_err();
     assert_eq!(e.0, INVALID_ARGUMENT, "{}", e.1);
@@ -1634,6 +1639,7 @@ fn network_disabled_opens_no_connection() {
             cs(&node).as_ptr(),
             ptr::null(),
             ptr::null(),
+            -1,
         ))),
         NODE
     );
@@ -1740,4 +1746,161 @@ fn new_wallet_refresh_scans_only_the_reorg_window() {
     close(fresh);
     close(restored);
     close(miner);
+}
+
+/// A scripted foreign API that answers `get_version`, `get_tip` and
+/// `get_kernel` as a node on `chain` would: it has that chain's genesis
+/// kernel at height 0 and no other kernel. Returns its URL and the
+/// `get_kernel` excesses it was asked for.
+fn scripted_node(chain: ChainTypes) -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    grin_core::global::set_local_chain_type(chain);
+    let genesis = match chain {
+        ChainTypes::Mainnet => grin_core::genesis::genesis_main(),
+        _ => grin_core::genesis::genesis_test(),
+    };
+    let kernel = genesis.kernels()[0];
+    let genesis_excess = grin_util::ToHex::to_hex(&kernel.excess.0.to_vec());
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let body = read_http_body(&stream);
+            let req: Value = serde_json::from_str(&body).unwrap();
+            let result = match req["method"].as_str().unwrap() {
+                "get_version" => {
+                    json!({"Ok": {"node_version": "5.3.3", "block_header_version": 2}})
+                }
+                "get_tip" => json!({"Ok": {
+                    "height": 100,
+                    "last_block_pushed": "00",
+                    "prev_block_to_last": "00",
+                    "total_difficulty": 1,
+                }}),
+                "get_kernel" => {
+                    let excess = req["params"][0].as_str().unwrap().to_owned();
+                    seen.lock().unwrap().push(excess.clone());
+                    if excess == genesis_excess {
+                        json!({"Ok": {"tx_kernel": kernel, "height": 0, "mmr_index": 1}})
+                    } else {
+                        json!({"Err": "NotFound"})
+                    }
+                }
+                other => panic!("unexpected method {other}"),
+            };
+            let reply = json!({"jsonrpc": "2.0", "id": req["id"], "result": result}).to_string();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                reply.len(),
+                reply
+            );
+        }
+    });
+    (url, asked)
+}
+
+fn read_http_body(stream: &std::net::TcpStream) -> String {
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let mut len = 0;
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        let line = line.trim_end();
+        if line.is_empty() {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("content-length") {
+                len = value.trim().parse().unwrap();
+            }
+        }
+    }
+    let mut body = vec![0u8; len];
+    reader.read_exact(&mut body).unwrap();
+    String::from_utf8(body).unwrap()
+}
+
+fn wrong_network(r: Result<Value, (i32, Value)>, what: &str) {
+    let (code, e) = r.expect_err(what);
+    assert_eq!(code, NODE, "{what}: {e}");
+    assert_eq!(e["details"]["reason"], "wrong_network", "{what}: {e}");
+}
+
+/// Both networks answer `get_version` and `get_tip`. Given a network, the
+/// probe also asks for that network's genesis kernel.
+#[test]
+fn node_test_connection_checks_the_network() {
+    let (node, asked) = scripted_node(ChainTypes::Mainnet);
+    let probe = |network: i32| {
+        call!(grin_node_test_connection(
+            cs(&node).as_ptr(),
+            ptr::null(),
+            ptr::null(),
+            network,
+        ))
+    };
+    assert_eq!(probe(i32::from(MAINNET)).unwrap()["height"], 100);
+    wrong_network(probe(i32::from(TESTNET)), "testnet probe of a mainnet node");
+    assert_eq!(asked.lock().unwrap().len(), 2);
+    // No network, or a test chain: no genesis check.
+    assert_eq!(probe(-1).unwrap()["height"], 100);
+    assert_eq!(probe(i32::from(AUTOMATED)).unwrap()["height"], 100);
+    assert_eq!(asked.lock().unwrap().len(), 2);
+    assert_eq!(code_of(probe(4)), INVALID_ARGUMENT);
+    assert_eq!(code_of(probe(256)), INVALID_ARGUMENT);
+}
+
+/// A wallet refuses a node on the other network before its first node call,
+/// and checks a node of its own network once per setting.
+#[test]
+fn wallet_refuses_a_node_on_the_other_network() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mainnet_node, mainnet_asked) = scripted_node(ChainTypes::Mainnet);
+    let (testnet_node, testnet_asked) = scripted_node(ChainTypes::Testnet);
+    let dir = path_str(&tmp.path().join("w"));
+    let h = create(&dir, TESTNET, Some(MNEMONIC)).unwrap();
+    let other = cs(&format!("08{}", "11".repeat(32)));
+    let kernel = || call!(grin_tx_kernel_height(h, other.as_ptr(), 0));
+    let point_at = |url: &str| {
+        call!(grin_wallet_update_network(
+            h,
+            cs(url).as_ptr(),
+            ptr::null(),
+            ptr::null(),
+            true,
+        ))
+        .unwrap();
+    };
+
+    point_at(&mainnet_node);
+    wrong_network(kernel(), "kernel height through a mainnet node");
+    wrong_network(call!(grin_wallet_get_balance(h, true, 1)), "balance");
+    wrong_network(call!(grin_txs_get(h, true)), "txs");
+    wrong_network(call!(grin_wallet_scan(h, 0, false)), "scan");
+    // Never marked as checked: every call asks again.
+    assert_eq!(mainnet_asked.lock().unwrap().len(), 4);
+    // What needs no node still works.
+    assert_eq!(
+        call!(grin_wallet_get_balance(h, false, 1)).unwrap()["refreshed_from_node"],
+        false
+    );
+
+    point_at(&testnet_node);
+    assert_eq!(kernel().unwrap()["height"], Value::Null);
+    assert_eq!(kernel().unwrap()["height"], Value::Null);
+    // The genesis kernel once, then the kernel asked for each time.
+    let asked = testnet_asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert_eq!(asked[1], asked[2]);
+    assert_ne!(asked[0], asked[1]);
+
+    // An unreachable node is not reported as the wrong network.
+    point_at(UNREACHABLE_NODE);
+    assert_eq!(code_of(kernel()), NODE);
+    let e = kernel().unwrap_err();
+    assert_ne!(e.1["details"]["reason"], "wrong_network", "{}", e.1);
+    close(h);
 }

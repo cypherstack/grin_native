@@ -187,12 +187,19 @@ class GrinWalletClient implements GrinWalletApi, Finalizable {
   /// It is stateless, so no wallet's [GrinWalletConfig.networkEnabled]
   /// applies to it.
   ///
+  /// Both public networks answer those two calls. With a [network] of
+  /// [GrinNetwork.mainnet] or [GrinNetwork.testnet] the node is also asked
+  /// for that network's genesis block, and a node on another network
+  /// throws [GrinNodeException] whose [GrinException.wrongNetwork] is true.
+  /// The test chains are not checked.
+  ///
   /// Throws [GrinNodeException] when it cannot be reached and
   /// [GrinInvalidArgumentException] for a bad URL or proxy.
   static Future<GrinNodeInfo> testNodeConnection({
     required String nodeUrl,
     String? apiSecret,
     String? socksProxy,
+    GrinNetwork? network,
   }) => Isolate.run(() {
     return usingSecretArena((arena) {
       final json = decodeJsonObject(
@@ -201,6 +208,7 @@ class GrinWalletClient implements GrinWalletApi, Finalizable {
             toCString(nodeUrl, arena),
             toCStringSecretOrNull(apiSecret, arena),
             toCStringOrNull(socksProxy, arena),
+            network?.value ?? -1,
           ),
         ),
       );

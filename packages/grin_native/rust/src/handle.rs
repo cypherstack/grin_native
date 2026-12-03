@@ -23,7 +23,7 @@ use grin_wallet_impls::DefaultLCProvider;
 use grin_wallet_libwallet::WalletInst;
 use zeroize::Zeroize;
 
-use crate::config::{FfiNodeClient, NodeSettings};
+use crate::config::{node_on_chain, wrong_network, FfiNodeClient, NodeSettings};
 use crate::error::{GrinError, GrinErrorCode};
 
 /// Lifecycle provider of every wallet in this crate.
@@ -218,9 +218,32 @@ impl WalletSession {
     }
 
     /// Fails with a Node error, before anything is read or sent, when the
-    /// wallet's network is turned off.
+    /// wallet's network is turned off, or when the node answers that it is
+    /// on another chain (`details.reason` "wrong_network"). The chain is
+    /// checked once per node setting; a node that does not answer is left
+    /// unchecked and the call goes on to report it the way it always does.
     pub fn require_network(&self) -> Result<(), GrinError> {
-        self.node_settings().require_enabled()
+        let settings = {
+            let node = self.node_settings();
+            node.require_enabled()?;
+            if node.chain_checked {
+                return Ok(());
+            }
+            node.clone()
+        };
+        // Without the settings lock: the request can take the whole timeout.
+        let mut client = settings.http_client()?;
+        match node_on_chain(&mut client, self.chain_type) {
+            Ok(true) => {
+                let mut node = self.node_settings();
+                if node.same_endpoint(&settings) {
+                    node.chain_checked = true;
+                }
+                Ok(())
+            }
+            Ok(false) => Err(wrong_network(self.chain_type)),
+            Err(_) => Ok(()),
+        }
     }
 
     /// Clones the wallet's node client so network calls run without the

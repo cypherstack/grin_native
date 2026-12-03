@@ -41,19 +41,25 @@ external GrinFfiResult grin_mnemonic_generate(int word_count);
 @ffi.Native<GrinFfiResult Function(ffi.Pointer<ffi.Char>)>()
 external GrinFfiResult grin_mnemonic_validate(ffi.Pointer<ffi.Char> mnemonic);
 
-/// Checks a node without a wallet: `get_version` then `get_tip`. Neither call
-/// reads the chain type, so this needs no network parameter.
+/// Checks a node without a wallet: `get_version`, then `get_tip`. With a
+/// `network` of 0 (mainnet) or 1 (testnet) it then asks for that chain's
+/// genesis kernel at height 0, because both networks answer the first two
+/// calls; a node on another chain fails with a Node error whose
+/// `details.reason` is "wrong_network". A negative `network` skips that
+/// check, and the test chains (2 and 3) have none.
 @ffi.Native<
   GrinFfiResult Function(
     ffi.Pointer<ffi.Char>,
     ffi.Pointer<ffi.Char>,
     ffi.Pointer<ffi.Char>,
+    ffi.Int32,
   )
 >()
 external GrinFfiResult grin_node_test_connection(
   ffi.Pointer<ffi.Char> node_url,
   ffi.Pointer<ffi.Char> api_secret,
   ffi.Pointer<ffi.Char> socks_proxy,
+  int network,
 );
 
 /// Exports the payment proof of a transaction by id or slate id.

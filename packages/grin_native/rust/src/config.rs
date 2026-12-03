@@ -125,6 +125,9 @@ pub struct NodeSettings {
     pub timeout: Duration,
     /// False when the wallet must not contact the node or send over HTTP.
     pub enabled: bool,
+    /// The node answered that its chain starts with the wallet's genesis
+    /// block. Settings made by `new` start unchecked.
+    pub chain_checked: bool,
 }
 
 impl fmt::Debug for NodeSettings {
@@ -136,6 +139,7 @@ impl fmt::Debug for NodeSettings {
             .field("socks_proxy", &self.socks_proxy)
             .field("timeout", &self.timeout)
             .field("enabled", &self.enabled)
+            .field("chain_checked", &self.chain_checked)
             .finish()
     }
 }
@@ -163,7 +167,16 @@ impl NodeSettings {
             socks_proxy,
             timeout,
             enabled,
+            chain_checked: false,
         })
+    }
+
+    /// Whether `other` reaches the same node the same way.
+    pub fn same_endpoint(&self, other: &NodeSettings) -> bool {
+        self.url == other.url
+            && self.api_secret == other.api_secret
+            && self.socks_proxy == other.socks_proxy
+            && self.enabled == other.enabled
     }
 
     /// The node client for a wallet with these settings: HTTP, or one that
@@ -262,6 +275,57 @@ pub const NETWORK_DISABLED: &str = "network access is turned off for this wallet
 pub fn network_disabled() -> GrinError {
     GrinError::new(GrinErrorCode::Node, NETWORK_DISABLED)
         .with_details(serde_json::json!({ "reason": "network_disabled" }))
+}
+
+/// Excess of the coinbase kernel in grin_core's `genesis_main()`.
+const MAINNET_GENESIS_KERNEL: &str =
+    "096385d86c5cfda718aa0b7295be0adf7e5ac051edfe130593a2a257f09f78a3b1";
+/// Excess of the coinbase kernel in grin_core's `genesis_test()`.
+const TESTNET_GENESIS_KERNEL: &str =
+    "08df2f1d996cee37715d9ac0a0f3b13aae508d1101945acb8044954aee30960be9";
+
+/// The excess of the genesis block's kernel on `chain`, or None for the test
+/// chains, whose nodes are not checked. Kept as constants because building
+/// grin_core's genesis blocks needs a chain type set on the calling thread.
+pub(crate) fn genesis_kernel_excess(chain: ChainTypes) -> Option<pedersen::Commitment> {
+    let hex = match chain {
+        ChainTypes::Mainnet => MAINNET_GENESIS_KERNEL,
+        ChainTypes::Testnet => TESTNET_GENESIS_KERNEL,
+        _ => return None,
+    };
+    grin_util::from_hex(hex)
+        .ok()
+        .map(pedersen::Commitment::from_vec)
+}
+
+/// Whether the chain `client` serves starts with `chain`'s genesis block.
+/// Both networks answer `get_version` and `get_tip`, so the node is asked
+/// for the genesis kernel at height 0. Err when the node did not answer.
+pub(crate) fn node_on_chain<C: NodeClient>(
+    client: &mut C,
+    chain: ChainTypes,
+) -> Result<bool, LibwalletError> {
+    let Some(excess) = genesis_kernel_excess(chain) else {
+        return Ok(true);
+    };
+    Ok(matches!(
+        client.get_kernel(&excess, None, Some(0))?,
+        Some((_, 0, _))
+    ))
+}
+
+/// The Node error for a node on another chain than the wallet's.
+pub fn wrong_network(chain: ChainTypes) -> GrinError {
+    let name = match chain {
+        ChainTypes::Mainnet => "mainnet",
+        ChainTypes::Testnet => "testnet",
+        _ => "this wallet's chain",
+    };
+    GrinError::new(
+        GrinErrorCode::Node,
+        format!("the node is not on {name}: it does not have that chain's genesis block"),
+    )
+    .with_details(serde_json::json!({ "reason": "wrong_network" }))
 }
 
 /// Node client of a wallet whose network is turned off. It keeps the URL
@@ -602,5 +666,23 @@ mod tests {
             assert!(!text.contains("hunter2"), "{text}");
             assert!(text.contains(REDACTED), "{text}");
         }
+    }
+
+    #[test]
+    fn genesis_kernels_match_grin_core() {
+        grin_core::global::set_local_chain_type(ChainTypes::Mainnet);
+        let main = grin_core::genesis::genesis_main();
+        assert_eq!(
+            genesis_kernel_excess(ChainTypes::Mainnet),
+            Some(main.kernels()[0].excess)
+        );
+        grin_core::global::set_local_chain_type(ChainTypes::Testnet);
+        let test = grin_core::genesis::genesis_test();
+        assert_eq!(
+            genesis_kernel_excess(ChainTypes::Testnet),
+            Some(test.kernels()[0].excess)
+        );
+        assert_eq!(genesis_kernel_excess(ChainTypes::AutomatedTesting), None);
+        assert_eq!(genesis_kernel_excess(ChainTypes::UserTesting), None);
     }
 }
