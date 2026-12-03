@@ -2169,3 +2169,102 @@ fn cancel_a_transaction_to_self() {
     close(alice);
     close(bob);
 }
+
+fn terms_changed(r: Result<Value, (i32, Value)>, what: &str) -> Value {
+    let (code, e) = r.expect_err(what);
+    assert_eq!(code, TRANSACTION, "{what}: {e}");
+    assert_eq!(e["details"]["reason"], "terms_changed", "{what}: {e}");
+    e
+}
+
+/// A send built with a reviewed fee and net amount that no longer come out
+/// is refused before anything is locked, recorded or sent.
+#[test]
+fn sends_refuse_terms_that_changed_since_review() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (alice, _bob) = alice_and_bob(tmp.path(), 5);
+    let amount = 10 * GRIN;
+    let estimate = call!(grin_tx_estimate_fee(alice, amount, 1, false, false)).unwrap();
+    let fee = u(&estimate["fee"]);
+    let before = balance(alice, false);
+    let entries_before = txs(alice, false)["txs"].as_array().unwrap().len();
+    let unchanged = |what: &str| {
+        let b = balance(alice, false);
+        assert_eq!(b["amount_locked"], 0, "{what}");
+        assert_eq!(
+            b["amount_currently_spendable"], before["amount_currently_spendable"],
+            "{what}"
+        );
+        assert_eq!(
+            txs(alice, false)["txs"].as_array().unwrap().len(),
+            entries_before,
+            "{what}"
+        );
+    };
+
+    let send = |expected_fee: u64, expected_amount: u64| {
+        init_send(
+            alice,
+            json!({
+                "amount": amount,
+                "min_confirms": 1,
+                "expected_fee": expected_fee,
+                "expected_amount": expected_amount,
+            }),
+        )
+    };
+    let e = terms_changed(send(fee - 1, amount), "lower fee");
+    assert_eq!(u(&e["details"]["fee"]), fee);
+    assert_eq!(u(&e["details"]["expected_fee"]), fee - 1);
+    unchanged("init send, fee");
+    terms_changed(send(fee, amount + 1), "other amount");
+    unchanged("init send, amount");
+
+    // The HTTP send is refused before it contacts the recipient: nobody
+    // listens on port 1, which would be an Http error.
+    let e = send_http(
+        alice,
+        json!({
+            "amount": amount,
+            "min_confirms": 1,
+            "recipient_url_or_address": "http://127.0.0.1:1",
+            "expected_fee": fee + 1,
+        }),
+    );
+    terms_changed(e, "http send");
+    unchanged("http send");
+
+    // With the fee taken out of the amount the recipient gets less.
+    let all = call!(grin_tx_estimate_fee(alice, amount, 1, false, true)).unwrap();
+    let net = u(&all["net_amount"]);
+    terms_changed(
+        init_send(
+            alice,
+            json!({
+                "amount": amount,
+                "min_confirms": 1,
+                "amount_includes_fee": true,
+                "expected_amount": amount,
+            }),
+        ),
+        "amount includes fee",
+    );
+    unchanged("amount includes fee");
+
+    let v = init_send(
+        alice,
+        json!({
+            "amount": amount,
+            "min_confirms": 1,
+            "amount_includes_fee": true,
+            "expected_fee": u(&all["fee"]),
+            "expected_amount": net,
+        }),
+    )
+    .unwrap();
+    assert_eq!(u(&v["amount"]), net);
+    let v = send(fee, amount).unwrap();
+    assert_eq!(u(&v["fee"]), fee);
+    assert_eq!(u(&v["amount"]), amount);
+    close(alice);
+}

@@ -739,4 +739,71 @@ void main() {
       expect(length, inInclusiveRange(200, 6000));
     }
   });
+
+  test('a send whose fee or amount changed since review is refused', () async {
+    final w = await setUpWallets();
+    final amount = BigInt.from(10) * grin;
+    final estimate = await w.alice.estimateFee(
+      amount: amount,
+      minimumConfirmations: 1,
+    );
+    final before = await balanceOf(w.alice, refresh: false);
+    final entries = (await w.alice.getTransactions(refreshFromNode: false))
+        .transactions
+        .length;
+
+    Future<void> refused(Future<Object?> call) async {
+      await expectLater(
+        call,
+        throwsA(
+          isA<GrinTransactionException>().having(
+            (e) => e.termsChanged,
+            'termsChanged',
+            isTrue,
+          ),
+        ),
+      );
+      final after = await balanceOf(w.alice, refresh: false);
+      expect(after.amountLocked, BigInt.zero);
+      expect(after.amountCurrentlySpendable, before.amountCurrentlySpendable);
+      expect(
+        (await w.alice.getTransactions(refreshFromNode: false)).transactions,
+        hasLength(entries),
+      );
+    }
+
+    await refused(
+      w.alice.initSend(
+        GrinSendArgs(
+          amount: amount,
+          minimumConfirmations: 1,
+          expectedFee: estimate.fee - BigInt.one,
+          expectedAmount: amount,
+        ),
+      ),
+    );
+    // Refused before the recipient is contacted: nobody listens on port 1.
+    await refused(
+      w.alice.sendHttp(
+        GrinHttpSendArgs(
+          amount: amount,
+          recipientUrlOrAddress: 'http://127.0.0.1:1',
+          minimumConfirmations: 1,
+          expectedFee: estimate.fee,
+          expectedAmount: amount + BigInt.one,
+        ),
+      ),
+    );
+
+    final s1 = await w.alice.initSend(
+      GrinSendArgs(
+        amount: amount,
+        minimumConfirmations: 1,
+        expectedFee: estimate.fee,
+        expectedAmount: amount,
+      ),
+    );
+    expect(s1.fee, estimate.fee);
+    expect(s1.amount, amount);
+  });
 }

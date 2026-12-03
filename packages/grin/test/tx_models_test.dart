@@ -330,6 +330,8 @@ void main() {
         'ttl_blocks': null,
         'message': null,
         'late_lock': false,
+        'expected_fee': null,
+        'expected_amount': null,
       });
     });
 
@@ -343,6 +345,8 @@ void main() {
         ttlBlocks: 60,
         message: 'note',
         lateLock: true,
+        expectedFee: BigInt.from(2),
+        expectedAmount: BigInt.from(3),
       );
       expect(args.toJson(), {
         'amount': 5,
@@ -353,7 +357,10 @@ void main() {
         'ttl_blocks': 60,
         'message': 'note',
         'late_lock': true,
+        'expected_fee': 2,
+        'expected_amount': 3,
       });
+      expect(args, isNot(GrinSendArgs(amount: BigInt.from(5))));
       expect(jsonDecode(jsonEncode(args.toJson())), args.toJson());
     });
 
@@ -365,6 +372,8 @@ void main() {
         recipientAddress: _bob,
         fluff: true,
         post: false,
+        expectedFee: BigInt.from(23500000),
+        expectedAmount: BigInt.from(976500000),
       );
       expect(args.toJson(), {
         'amount': 1000000000,
@@ -378,6 +387,8 @@ void main() {
         'recipient_url_or_address': 'http://127.0.0.1:3415',
         'fluff': true,
         'post': false,
+        'expected_fee': 23500000,
+        'expected_amount': 976500000,
       });
       final defaults = GrinHttpSendArgs(
         amount: BigInt.one,
@@ -385,6 +396,16 @@ void main() {
       ).toJson();
       expect(defaults['fluff'], false);
       expect(defaults['post'], true);
+      expect(defaults['expected_fee'], isNull);
+      expect(defaults['expected_amount'], isNull);
+      expect(
+        () => GrinHttpSendArgs(
+          amount: BigInt.one,
+          recipientUrlOrAddress: _bob,
+          expectedFee: -BigInt.one,
+        ).toJson(),
+        throwsArgumentError,
+      );
     });
 
     test('GrinInvoiceArgs and GrinProcessInvoiceArgs', () {

@@ -101,6 +101,11 @@ sealed class GrinException implements Exception {
   /// transaction in the history.
   bool get released => details?['released'] == true;
 
+  /// True when a send was refused because its fee or net amount came out
+  /// different from the `expectedFee` or `expectedAmount` it was given.
+  /// Nothing is locked or sent; review the send again.
+  bool get termsChanged => details?['reason'] == 'terms_changed';
+
   /// The last height a scan saved before it stopped, when the error says so.
   ///
   /// A cancelled scan reports it, and so does a scan that failed part way,

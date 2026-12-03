@@ -15,6 +15,8 @@ final class GrinSendArgs {
     this.ttlBlocks,
     this.message,
     this.lateLock = false,
+    this.expectedFee,
+    this.expectedAmount,
   });
 
   /// The amount to send. Must be greater than 0.
@@ -45,6 +47,19 @@ final class GrinSendArgs {
   /// True selects and locks the inputs at finalization instead of now.
   final bool lateLock;
 
+  /// The fee in nanogrin the sender reviewed, or null for no check. The
+  /// inputs are selected again when the send is built, so the fee can come
+  /// out different from an earlier estimate. When it does, the call throws
+  /// `GrinTransactionException` whose `details['reason']` is
+  /// `terms_changed` (with `fee`, `amount`, `expected_fee` and
+  /// `expected_amount`), and nothing is locked or sent.
+  final BigInt? expectedFee;
+
+  /// The net amount in nanogrin the recipient gets, as the sender reviewed
+  /// it, or null for no check. With [amountIncludesFee] it is the amount
+  /// minus the fee. Checked like [expectedFee].
+  final BigInt? expectedAmount;
+
   /// The `args_json` of `grin_tx_init_send`.
   Map<String, Object?> toJson() => <String, Object?>{
     'amount': amountToNative(amount),
@@ -55,6 +70,7 @@ final class GrinSendArgs {
     'ttl_blocks': ttlBlocks,
     'message': message,
     'late_lock': lateLock,
+    ..._expectedTerms(expectedFee, expectedAmount),
   };
 
   @override
@@ -67,7 +83,9 @@ final class GrinSendArgs {
       other.recipientAddress == recipientAddress &&
       other.ttlBlocks == ttlBlocks &&
       other.message == message &&
-      other.lateLock == lateLock;
+      other.lateLock == lateLock &&
+      other.expectedFee == expectedFee &&
+      other.expectedAmount == expectedAmount;
 
   @override
   int get hashCode => Object.hash(
@@ -79,6 +97,8 @@ final class GrinSendArgs {
     ttlBlocks,
     message,
     lateLock,
+    expectedFee,
+    expectedAmount,
   );
 
   @override
@@ -107,6 +127,8 @@ final class GrinHttpSendArgs {
     this.lateLock = false,
     this.fluff = false,
     this.post = true,
+    this.expectedFee,
+    this.expectedAmount,
   });
 
   /// The amount to send. Must be greater than 0.
@@ -151,6 +173,20 @@ final class GrinHttpSendArgs {
   /// the wallet for `repost`.
   final bool post;
 
+  /// The fee in nanogrin the sender reviewed, or null for no check. The
+  /// inputs are selected again when the send is built, so the fee can come
+  /// out different from an earlier estimate. When it does, the call throws
+  /// `GrinTransactionException` whose `details['reason']` is
+  /// `terms_changed` (with `fee`, `amount`, `expected_fee` and
+  /// `expected_amount`), and nothing is locked or sent: the
+  /// recipient is not contacted.
+  final BigInt? expectedFee;
+
+  /// The net amount in nanogrin the recipient gets, as the sender reviewed
+  /// it, or null for no check. With [amountIncludesFee] it is the amount
+  /// minus the fee. Checked like [expectedFee].
+  final BigInt? expectedAmount;
+
   /// The `args_json` of `grin_tx_send_http`.
   Map<String, Object?> toJson() => <String, Object?>{
     'amount': amountToNative(amount),
@@ -164,6 +200,7 @@ final class GrinHttpSendArgs {
     'recipient_url_or_address': recipientUrlOrAddress,
     'fluff': fluff,
     'post': post,
+    ..._expectedTerms(expectedFee, expectedAmount),
   };
 
   @override
@@ -179,7 +216,9 @@ final class GrinHttpSendArgs {
       other.message == message &&
       other.lateLock == lateLock &&
       other.fluff == fluff &&
-      other.post == post;
+      other.post == post &&
+      other.expectedFee == expectedFee &&
+      other.expectedAmount == expectedAmount;
 
   @override
   int get hashCode => Object.hash(
@@ -194,6 +233,8 @@ final class GrinHttpSendArgs {
     lateLock,
     fluff,
     post,
+    expectedFee,
+    expectedAmount,
   );
 
   @override
@@ -201,3 +242,11 @@ final class GrinHttpSendArgs {
       'GrinHttpSendArgs(amount: $amount, '
       'recipientUrlOrAddress: $recipientUrlOrAddress, post: $post)';
 }
+
+Map<String, Object?> _expectedTerms(BigInt? fee, BigInt? amount) =>
+    <String, Object?>{
+      'expected_fee': fee == null ? null : amountToNative(fee, 'expectedFee'),
+      'expected_amount': amount == null
+          ? null
+          : amountToNative(amount, 'expectedAmount'),
+    };

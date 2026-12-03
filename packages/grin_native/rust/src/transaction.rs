@@ -926,6 +926,15 @@ struct SendArgs {
     ttl_blocks: Option<u64>,
     #[serde(default)]
     late_lock: Option<bool>,
+    /// Fee in nanogrin the sender reviewed. When set, a send whose fee comes
+    /// out different (its inputs were selected again from what the wallet
+    /// holds now) is refused before anything is locked or sent.
+    #[serde(default)]
+    expected_fee: Option<u64>,
+    /// Net nanogrin the recipient gets, as the sender reviewed it. Refused
+    /// the same way when it comes out different.
+    #[serde(default)]
+    expected_amount: Option<u64>,
 }
 
 impl SendArgs {
@@ -952,6 +961,33 @@ impl SendArgs {
     fn check(&self) -> Result<(), GrinError> {
         check_amount(self.amount)?;
         check_ttl_blocks(self.ttl_blocks)
+    }
+
+    /// Refuses a built S1 whose fee or net amount is not the reviewed one.
+    /// The error is a Transaction error whose `details.reason` is
+    /// "terms_changed", with the new and the expected values.
+    fn check_terms(&self, s1: &Slate) -> Result<(), GrinError> {
+        let fee = slate_fee(s1);
+        let amount = s1.amount;
+        let fee_ok = self.expected_fee.is_none_or(|f| f == fee);
+        let amount_ok = self.expected_amount.is_none_or(|a| a == amount);
+        if fee_ok && amount_ok {
+            return Ok(());
+        }
+        Err(GrinError::new(
+            GrinErrorCode::Transaction,
+            format!(
+                "the send would now pay {amount} nanogrin with a {fee} nanogrin fee, \
+                 not the reviewed amount and fee"
+            ),
+        )
+        .with_details(serde_json::json!({
+            "reason": "terms_changed",
+            "fee": fee,
+            "amount": amount,
+            "expected_fee": self.expected_fee,
+            "expected_amount": self.expected_amount,
+        })))
     }
 
     fn init_tx_args(
@@ -988,6 +1024,11 @@ pub unsafe extern "C" fn grin_tx_init_send(handle: u64, args_json: *const c_char
         let late_lock = args.late_lock();
         let slate = with_backend(&session, |w, mask| {
             let slate = owner::init_send_tx(w, mask, tx_args, false)?;
+            if let Err(e) = args.check_terms(&slate) {
+                // Building the S1 recorded only its context.
+                forget_context(w, mask, &slate.id);
+                return Err(e);
+            }
             // With late locking libwallet selects and locks inputs at
             // finalization instead.
             if !late_lock {
@@ -1089,7 +1130,13 @@ pub unsafe extern "C" fn grin_tx_send_http(handle: u64, args_json: *const c_char
         let late_lock = args.send.late_lock();
 
         let s1 = with_backend(&session, |w, mask| {
-            Ok(owner::init_send_tx(w, mask, tx_args, false)?)
+            let s1 = owner::init_send_tx(w, mask, tx_args, false)?;
+            // Before the recipient sees anything.
+            if let Err(e) = args.send.check_terms(&s1) {
+                forget_context(w, mask, &s1.id);
+                return Err(e);
+            }
+            Ok(s1)
         })?;
         // No wallet lock during the round trip, and nothing is locked yet.
         // An S2 that changed the kernel, the TTL or the payment proof is
