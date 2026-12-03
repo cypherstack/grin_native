@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::net::SocketAddr;
 use std::str::FromStr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use grin_core::core::{Transaction, TxKernel};
 use grin_core::global::ChainTypes;
@@ -128,7 +128,14 @@ pub struct NodeSettings {
     /// The node answered that its chain starts with the wallet's genesis
     /// block. Settings made by `new` start unchecked.
     pub chain_checked: bool,
+    /// The node did not answer the chain check; it is not asked again
+    /// before this time, so a node that never answers costs one timeout per
+    /// [`CHAIN_CHECK_RETRY`] rather than one per call.
+    pub chain_check_retry_at: Option<Instant>,
 }
+
+/// How long after a chain check the node did not answer it is tried again.
+pub const CHAIN_CHECK_RETRY: Duration = Duration::from_secs(300);
 
 impl fmt::Debug for NodeSettings {
     // Written by hand so the node API secret never reaches a log.
@@ -140,6 +147,7 @@ impl fmt::Debug for NodeSettings {
             .field("timeout", &self.timeout)
             .field("enabled", &self.enabled)
             .field("chain_checked", &self.chain_checked)
+            .field("chain_check_retry_at", &self.chain_check_retry_at)
             .finish()
     }
 }
@@ -168,6 +176,7 @@ impl NodeSettings {
             timeout,
             enabled,
             chain_checked: false,
+            chain_check_retry_at: None,
         })
     }
 

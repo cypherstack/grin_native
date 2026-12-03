@@ -960,6 +960,18 @@ impl SendArgs {
     /// is built or locked.
     fn check(&self) -> Result<(), GrinError> {
         check_amount(self.amount)?;
+        // libwallet's late-lock context keeps the gross amount and finalizes
+        // without taking the fee out, so the reviewed net amount can never
+        // match: refuse it here instead of as changed terms.
+        if self.late_lock()
+            && self.amount_includes_fee.unwrap_or(false)
+            && self.expected_amount.is_some()
+        {
+            return Err(GrinError::invalid_argument(
+                "a late-lock send cannot take the fee out of its amount and \
+                 check the reviewed amount",
+            ));
+        }
         check_ttl_blocks(self.ttl_blocks)
     }
 
@@ -1825,6 +1837,20 @@ mod tests {
         assert!(!t.selection_strategy_is_use_all);
         assert_eq!(t.amount_includes_fee, Some(false));
         assert_eq!(t.late_lock, Some(false));
+        let late: SendArgs = serde_json::from_str(
+            r#"{"amount": 5, "late_lock": true, "amount_includes_fee": true,
+                "expected_amount": 4}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            late.init_tx_args(None).unwrap_err().code,
+            GrinErrorCode::InvalidArgument
+        );
+        let late: SendArgs = serde_json::from_str(
+            r#"{"amount": 5, "late_lock": true, "amount_includes_fee": true}"#,
+        )
+        .unwrap();
+        assert!(late.init_tx_args(None).is_ok());
         let a: SendArgs = serde_json::from_str(r#"{"amount": 0}"#).unwrap();
         assert_eq!(
             a.init_tx_args(None).unwrap_err().code,

@@ -535,6 +535,7 @@ pub unsafe extern "C" fn grin_test_create_wallet(
             timeout: Duration::from_secs(DEFAULT_REQUEST_TIMEOUT_SECS),
             enabled: true,
             chain_checked: true,
+            chain_check_retry_at: None,
         };
         let handle = register_session(|h| {
             let mut s = WalletSession::new(h, chain_type, wallet, mask, node, lease);

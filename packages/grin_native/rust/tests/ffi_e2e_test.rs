@@ -1753,6 +1753,16 @@ fn new_wallet_refresh_scans_only_the_reorg_window() {
 /// kernel at height 0 and no other kernel. Returns its URL and the
 /// `get_kernel` excesses it was asked for.
 fn scripted_node(chain: ChainTypes) -> (String, Arc<Mutex<Vec<String>>>) {
+    scripted_node_answering(chain, true)
+}
+
+/// As [`scripted_node`], but with `genesis_answered` false the node fails
+/// every request for the genesis kernel, as a node that cannot serve the
+/// chain check would.
+fn scripted_node_answering(
+    chain: ChainTypes,
+    genesis_answered: bool,
+) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let asked = Arc::new(Mutex::new(Vec::new()));
@@ -1782,7 +1792,9 @@ fn scripted_node(chain: ChainTypes) -> (String, Arc<Mutex<Vec<String>>>) {
                 "get_kernel" => {
                     let excess = req["params"][0].as_str().unwrap().to_owned();
                     seen.lock().unwrap().push(excess.clone());
-                    if excess == genesis_excess {
+                    if excess == genesis_excess && !genesis_answered {
+                        json!({"Err": {"Internal": "unavailable"}})
+                    } else if excess == genesis_excess {
                         json!({"Ok": {"tx_kernel": kernel, "height": 0, "mmr_index": 1}})
                     } else {
                         json!({"Err": "NotFound"})
@@ -1902,5 +1914,36 @@ fn wallet_refuses_a_node_on_the_other_network() {
     assert_eq!(code_of(kernel()), NODE);
     let e = kernel().unwrap_err();
     assert_ne!(e.1["details"]["reason"], "wrong_network", "{}", e.1);
+    close(h);
+}
+
+/// A node that cannot answer the chain check is not asked again on every
+/// call, so a node that never answers does not double each call's wait.
+#[test]
+fn an_unanswered_chain_check_is_not_repeated_on_every_call() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (node, asked) = scripted_node_answering(ChainTypes::Testnet, false);
+    let dir = path_str(&tmp.path().join("w"));
+    let h = create(&dir, TESTNET, Some(MNEMONIC)).unwrap();
+    call!(grin_wallet_update_network(
+        h,
+        cs(&node).as_ptr(),
+        ptr::null(),
+        ptr::null(),
+        true,
+    ))
+    .unwrap();
+    let other = cs(&format!("08{}", "11".repeat(32)));
+    for _ in 0..3 {
+        assert_eq!(
+            call!(grin_tx_kernel_height(h, other.as_ptr(), 0)).unwrap()["height"],
+            Value::Null
+        );
+    }
+    let asked = asked.lock().unwrap().clone();
+    // The genesis kernel once, then only the kernel asked for.
+    assert_eq!(asked.len(), 4, "{asked:?}");
+    assert!(asked[1..].iter().all(|e| e == &asked[1]), "{asked:?}");
+    assert_ne!(asked[0], asked[1]);
     close(h);
 }

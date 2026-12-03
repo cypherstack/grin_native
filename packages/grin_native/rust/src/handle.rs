@@ -14,6 +14,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 use grin_core::global::{self, ChainTypes};
 use grin_keychain::ExtKeychain;
@@ -23,7 +24,7 @@ use grin_wallet_impls::DefaultLCProvider;
 use grin_wallet_libwallet::WalletInst;
 use zeroize::Zeroize;
 
-use crate::config::{node_on_chain, wrong_network, FfiNodeClient, NodeSettings};
+use crate::config::{node_on_chain, wrong_network, FfiNodeClient, NodeSettings, CHAIN_CHECK_RETRY};
 use crate::error::{GrinError, GrinErrorCode};
 
 /// Lifecycle provider of every wallet in this crate.
@@ -220,13 +221,18 @@ impl WalletSession {
     /// Fails with a Node error, before anything is read or sent, when the
     /// wallet's network is turned off, or when the node answers that it is
     /// on another chain (`details.reason` "wrong_network"). The chain is
-    /// checked once per node setting; a node that does not answer is left
-    /// unchecked and the call goes on to report it the way it always does.
+    /// checked once per node setting. A node that does not answer is left
+    /// unchecked, the call goes on to report it the way it always does, and
+    /// the check waits [`CHAIN_CHECK_RETRY`] before it asks again.
     pub fn require_network(&self) -> Result<(), GrinError> {
         let settings = {
             let node = self.node_settings();
             node.require_enabled()?;
-            if node.chain_checked {
+            if node.chain_checked
+                || node
+                    .chain_check_retry_at
+                    .is_some_and(|at| Instant::now() < at)
+            {
                 return Ok(());
             }
             node.clone()
@@ -242,7 +248,13 @@ impl WalletSession {
                 Ok(())
             }
             Ok(false) => Err(wrong_network(self.chain_type)),
-            Err(_) => Ok(()),
+            Err(_) => {
+                let mut node = self.node_settings();
+                if node.same_endpoint(&settings) {
+                    node.chain_check_retry_at = Some(Instant::now() + CHAIN_CHECK_RETRY);
+                }
+                Ok(())
+            }
         }
     }
 

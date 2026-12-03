@@ -57,7 +57,9 @@ final class GrinSendArgs {
 
   /// The net amount in nanogrin the recipient gets, as the sender reviewed
   /// it, or null for no check. With [amountIncludesFee] it is the amount
-  /// minus the fee. Checked like [expectedFee].
+  /// minus the fee. Checked like [expectedFee]. A [lateLock] send with
+  /// [amountIncludesFee] cannot be checked this way and is refused as an
+  /// invalid argument.
   final BigInt? expectedAmount;
 
   /// The `args_json` of `grin_tx_init_send`.
@@ -184,7 +186,9 @@ final class GrinHttpSendArgs {
 
   /// The net amount in nanogrin the recipient gets, as the sender reviewed
   /// it, or null for no check. With [amountIncludesFee] it is the amount
-  /// minus the fee. Checked like [expectedFee].
+  /// minus the fee. Checked like [expectedFee]. A [lateLock] send with
+  /// [amountIncludesFee] cannot be checked this way and is refused as an
+  /// invalid argument.
   final BigInt? expectedAmount;
 
   /// The `args_json` of `grin_tx_send_http`.
